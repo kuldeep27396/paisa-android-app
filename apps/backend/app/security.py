@@ -1,0 +1,91 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import RefreshToken, User
+
+_hasher = PasswordHasher()
+ALGORITHM = "HS256"
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def password_matches(password_hash: str | None, password: str) -> bool:
+    if not password_hash:
+        return False
+    try:
+        return _hasher.verify(password_hash, password)
+    except (VerificationError, Exception):
+        return False
+
+
+def _token(user_id: str, kind: str, minutes: int) -> str:
+    moment = datetime.now(timezone.utc)
+    return jwt.encode({"sub": user_id, "typ": kind, "iat": moment, "exp": moment + timedelta(minutes=minutes)}, get_settings().jwt_secret, algorithm=ALGORITHM)
+
+
+def access_token(user_id: str) -> str:
+    return _token(user_id, "access", get_settings().access_token_minutes)
+
+
+def reauth_token(user_id: str) -> str:
+    return _token(user_id, "reauth", get_settings().reauth_token_minutes)
+
+
+def read_token(token: str, kind: str) -> str | None:
+    """The user id inside a token of this kind, or None when it is expired, forged or of another kind."""
+    try:
+        claims = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    return claims.get("sub") if claims.get("typ") == kind else None
+
+
+def digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_refresh_token(db: Session, user_id: str) -> str:
+    token = secrets.token_urlsafe(48)
+    db.add(RefreshToken(user_id=user_id, token_hash=digest(token), expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().refresh_token_days)))
+    return token
+
+
+def find_refresh_token(db: Session, token: str) -> RefreshToken | None:
+    row = db.query(RefreshToken).filter(RefreshToken.token_hash == digest(token)).one_or_none()
+    if row is None or row.revoked:
+        return None
+    expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+    return row if expires > datetime.now(timezone.utc) else None
+
+
+def _bearer(authorization: str | None) -> str | None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    return authorization[7:].strip()
+
+
+def current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User:
+    token = _bearer(authorization)
+    user_id = read_token(token, "access") if token else None
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        # The app renews its access token on exactly this answer.
+        raise HTTPException(status_code=401, detail="Sign in again to continue.")
+    return user
+
+
+def optional_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User | None:
+    token = _bearer(authorization)
+    user_id = read_token(token, "access") if token else None
+    return db.get(User, user_id) if user_id else None

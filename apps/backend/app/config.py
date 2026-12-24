@@ -1,0 +1,66 @@
+"""Settings, read from environment variables (or a `.env` file beside this folder's README)."""
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_SECRET = "dev-only-secret-change-me"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # "production" refuses to start with the development secret.
+    environment: str = "development"
+    database_url: str = "sqlite:///./paisa.db"
+    jwt_secret: str = DEV_SECRET
+    access_token_minutes: int = 15
+    refresh_token_days: int = 60
+    reauth_token_minutes: int = 5
+    invite_days: int = 7
+    # Comma-separated. The Google sign-in client IDs whose ID tokens this server accepts.
+    google_client_ids: str = ""
+    # Comma-separated origins allowed to call from a browser (the website).
+    cors_origins: str = "https://paisa-pals-spending-circle.lovable.app"
+    # "local" reads bill photos with a model running on your own machine (an Ollama server); "none" turns reading off.
+    # Photos are never sent to an outside AI service.
+    ai_provider: str = "none"
+    local_ai_url: str = "http://localhost:11434"
+    local_ai_model: str = "gemma3:4b"
+    local_ai_timeout_seconds: int = 120
+    # Sign-in is refused for an email address after this many wrong passwords within the window.
+    login_max_failures: int = 8
+    login_lock_minutes: int = 15
+    # "Forgot password" emails. Without SMTP_HOST the feature is off and the app says so.
+    website_url: str = "https://paisa-pals-spending-circle.lovable.app"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    mail_from: str = ""
+    password_reset_minutes: int = 30
+    password_resets_per_hour: int = 3
+    # "Confirm your email" links, sent through the same SMTP settings as password reset.
+    email_verify_minutes: int = 1440
+    email_verifies_per_hour: int = 3
+    max_upload_bytes: int = 8 * 1024 * 1024
+    # Reads of bill photos and payment screenshots one signed-in person may ask for in an hour.
+    ai_reads_per_hour: int = 30
+    # Cards a person may offer to the shared list in a day.
+    card_suggestions_per_day: int = 20
+    sync_page_size: int = 200
+
+    @property
+    def google_audiences(self) -> list[str]:
+        return [item.strip() for item in self.google_client_ids.split(",") if item.strip()]
+
+    @property
+    def origins(self) -> list[str]:
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    if settings.environment == "production" and settings.jwt_secret == DEV_SECRET:
+        raise RuntimeError("Set JWT_SECRET before running in production.")
+    return settings

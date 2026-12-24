@@ -1,0 +1,27 @@
+import { describe, expect, it } from "bun:test";
+
+import { HI } from "../hi";
+import { makeTranslator } from "../translate";
+
+const hi = makeTranslator(HI);
+
+describe("Hindi", () => {
+  it("translates fixed wording and leaves what it does not know in English", () => {
+    expect(hi("Settings")).toBe("सेटिंग्स");
+    expect(hi("Add expense")).toBe("खर्च जोड़ें");
+    expect(hi("Goa trip")).toBe("Goa trip");
+  });
+  it("keeps names and amounts inside a translated sentence", () => {
+    expect(hi("Rohan Mehta owes you")).toBe("Rohan Mehta को आपको देना है");
+    expect(hi("You owe Priya")).toBe("आपको Priya को देना है");
+    expect(hi("Request ₹9,595.33 on UPI")).toBe("UPI पर ₹9,595.33 माँगें");
+    expect(hi("Your spending in December")).toBe("दिसंबर में आपका खर्च");
+  });
+  it("has no empty translations and every pattern keeps its changing parts", () => {
+    expect(Object.values(HI.exact).every((value) => value.trim().length > 0)).toBe(true);
+    for (const [from, to] of HI.patterns) {
+      const parts = (text: string) => (text.match(/\{\d\}/g) ?? []).sort().join("");
+      expect(parts(to)).toBe(parts(from));
+    }
+  });
+});

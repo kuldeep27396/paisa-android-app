@@ -1,0 +1,103 @@
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..idempotency import Once
+from ..models import Friendship, User
+from ..security import current_user
+from ..shapes import friend_out, lookup_out
+
+router = APIRouter(prefix="/api/v1/friends", tags=["friends"])
+
+
+def between(db: Session, a: str, b: str) -> Friendship | None:
+    return db.query(Friendship).filter(or_(and_(Friendship.requester_id == a, Friendship.addressee_id == b), and_(Friendship.requester_id == b, Friendship.addressee_id == a))).first()
+
+
+def make_friends(db: Session, a: str, b: str) -> None:
+    """Used when an invite is claimed: the link itself was the request, and opening it the acceptance."""
+    row = between(db, a, b)
+    if row is None:
+        db.add(Friendship(requester_id=a, addressee_id=b, status="accepted"))
+    elif row.status != "blocked":
+        row.status = "accepted"
+
+
+def request_out(row: Friendship, viewer: User, db: Session) -> dict:
+    outgoing = row.requester_id == viewer.id
+    other = db.get(User, row.addressee_id if outgoing else row.requester_id)
+    return {"id": row.id, "direction": "outgoing" if outgoing else "incoming", "user": lookup_out(other), "created_at": row.created_at.isoformat()}
+
+
+@router.get("")
+def friends(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(Friendship).filter(Friendship.status == "accepted", or_(Friendship.requester_id == user.id, Friendship.addressee_id == user.id))
+    others = [db.get(User, row.addressee_id if row.requester_id == user.id else row.requester_id) for row in rows]
+    return [friend_out(other) for other in sorted((o for o in others if o is not None), key=lambda o: o.display_name.lower())]
+
+
+@router.get("/requests")
+def requests(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(Friendship).filter(Friendship.status == "pending", or_(Friendship.requester_id == user.id, Friendship.addressee_id == user.id)).order_by(Friendship.created_at.desc())
+    return [request_out(row, user, db) for row in rows]
+
+
+class RequestIn(BaseModel):
+    user_id: str
+
+
+@router.post("/requests")
+def send_request(body: RequestIn, once: Once = Depends(), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    earlier = once.earlier(db, user.id, "friend-request")
+    if earlier is not None:
+        return earlier
+    other = db.get(User, body.user_id)
+    if other is None or other.id == user.id:
+        raise HTTPException(404, "That person could not be found.")
+    row = between(db, user.id, other.id)
+    if row is not None:
+        if row.status == "accepted":
+            raise HTTPException(409, "You are already friends.")
+        if row.status == "pending" and row.requester_id != user.id:
+            raise HTTPException(409, "They have already sent you a request. Accept it instead.")
+        if row.status == "blocked" and row.requester_id == user.id:
+            # They blocked this person. The answer gives nothing away.
+            raise HTTPException(404, "That person could not be found.")
+        if row.status != "pending":
+            db.delete(row)
+            db.flush()
+            row = None
+    if row is None:
+        row = Friendship(requester_id=user.id, addressee_id=other.id, status="pending")
+        db.add(row)
+        db.flush()
+    answer = request_out(row, user, db)
+    return once.remember(db, user.id, "friend-request", {"id": answer["id"], "user": answer["user"], "created_at": answer["created_at"]})
+
+
+@router.post("/requests/{request_id}/{answer}")
+def answer_request(request_id: str, answer: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if answer not in ("accept", "decline", "block"):
+        raise HTTPException(404, "That could not be found.")
+    row = db.get(Friendship, request_id)
+    # Only the person who was asked can answer.
+    if row is None or row.addressee_id != user.id:
+        raise HTTPException(404, "That request could not be found.")
+    if row.status == "accepted" and answer == "accept":
+        return {"friend": friend_out(db.get(User, row.requester_id))}
+    if row.status != "pending":
+        raise HTTPException(409, "That request has already been answered.")
+    row.status = {"accept": "accepted", "decline": "declined", "block": "blocked"}[answer]
+    return {"friend": friend_out(db.get(User, row.requester_id)) if answer == "accept" else None}
+
+
+@router.delete("/requests/{request_id}", status_code=204)
+def cancel_request(request_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.get(Friendship, request_id)
+    if row is not None and row.requester_id == user.id and row.status == "pending":
+        db.delete(row)
+    elif row is not None and row.requester_id != user.id:
+        raise HTTPException(404, "That request could not be found.")
+    return Response(status_code=204)

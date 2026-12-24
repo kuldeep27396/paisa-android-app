@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. Paisa: near-black canvas, opaque
+   cards with a thin edge, white as the one loud color. In the light appearance the same idea is turned over: paper
+   canvas, white cards, black as the loud color. Green, red and gold carry meaning only. */
+@layer base {
+  :root {
+    --background: 244 244 241;
+    --foreground: 10 10 12;
+    --card: 255 255 255;
+    --card-foreground: 10 10 12;
+    --elevated: 255 255 255;
+    --primary: 10 10 12;
+    --primary-foreground: 255 255 255;
+    --secondary: 233 233 229;
+    --secondary-foreground: 10 10 12;
+    --muted: 233 233 229;
+    --muted-foreground: 90 90 100;
+    --meta: 110 110 120;
+    --destructive: 200 40 40;
+    --destructive-foreground: 255 255 255;
+    --border: 222 222 217;
+    --border-strong: 196 196 190;
+    --input: 255 255 255;
+    --gold: 138 104 24;
+    --owed: 0 128 94;
+    --owe: 200 40 40;
+  }
+
+  .dark:root {
+    --background: 10 10 12;
+    --foreground: 255 255 255;
+    --card: 20 20 23;
+    --card-foreground: 255 255 255;
+    --elevated: 28 28 33;
+    --primary: 255 255 255;
+    --primary-foreground: 10 10 12;
+    --secondary: 28 28 33;
+    --secondary-foreground: 255 255 255;
+    --muted: 28 28 33;
+    --muted-foreground: 142 142 152;
+    --meta: 90 90 100;
+    --destructive: 255 92 92;
+    --destructive-foreground: 10 10 12;
+    --border: 36 36 40;
+    --border-strong: 58 58 64;
+    --input: 20 20 23;
+    --gold: 229 192 123;
+    --owed: 0 208 156;
+    --owe: 255 92 92;
+  }
+}
+
+/* react-native-web lets Text flex-shrink (native Yoga does not), so a one-line
+   tab label in the fixed-height tab item gets squeezed and clips its glyphs. */
+[role="tablist"] [role="tab"] > div[dir] {
+  flex-shrink: 0;
+}

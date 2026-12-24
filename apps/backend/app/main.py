@@ -1,0 +1,67 @@
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from .config import get_settings
+from .db import Base, SessionLocal, engine
+from .models import AiRead, Counter, EmailVerification, IdempotentAnswer, LoginAttempt, PasswordReset, RefreshToken
+from .routers import ai, auth, friends, invites, sync, users
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.database_url.startswith("sqlite"):
+        # A local file needs no migration step. A real database is set up with `alembic upgrade head`.
+        Base.metadata.create_all(engine)
+        with SessionLocal() as db:
+            if db.get(Counter, "sync") is None:
+                db.add(Counter(name="sync", value=0))
+                db.commit()
+    try:
+        tidy_up()
+    except Exception:  # a database that is not migrated yet must not stop the server from saying so on /health
+        logging.getLogger("paisa").exception("Could not clear old rows")
+    yield
+
+
+def tidy_up() -> None:
+    """Clears rows that have no further use. Runs each time the server starts."""
+    moment = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        db.query(IdempotentAnswer).filter(IdempotentAnswer.created_at < moment - timedelta(days=7)).delete()
+        db.query(RefreshToken).filter(RefreshToken.expires_at < moment).delete()
+        db.query(PasswordReset).filter(PasswordReset.expires_at < moment).delete()
+        db.query(EmailVerification).filter(EmailVerification.expires_at < moment).delete()
+        db.query(LoginAttempt).filter(LoginAttempt.created_at < moment - timedelta(days=1)).delete()
+        db.query(AiRead).filter(AiRead.created_at < moment - timedelta(days=1)).delete()
+        db.commit()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    # The API pages (/docs) are for development; a public server does not show them.
+    public = settings.environment == "production"
+    app = FastAPI(title="Paisa API", version="1.0.0", lifespan=lifespan, docs_url=None if public else "/docs", redoc_url=None, openapi_url=None if public else "/openapi.json")
+    app.add_middleware(CORSMiddleware, allow_origins=get_settings().origins, allow_methods=["*"], allow_headers=["*"])
+
+    @app.exception_handler(RequestValidationError)
+    async def _not_accepted(_request: Request, error: RequestValidationError):
+        # The app shows `detail` to the person when it is a plain sentence, so it is one. `errors` is for developers.
+        return JSONResponse(status_code=422, content={"detail": "Some details were missing or not valid. Check them and try again.", "errors": [{"where": [str(p) for p in e.get("loc", [])], "problem": e.get("msg")} for e in error.errors()]})
+
+    @app.get("/health", tags=["health"])
+    def health():
+        return {"ok": True}
+
+    for module in (auth, users, sync, friends, invites, ai):
+        app.include_router(module.router)
+    return app
+
+
+app = create_app()
