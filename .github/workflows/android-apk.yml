@@ -1,0 +1,64 @@
+name: Android APK
+
+# Builds a release APK on GitHub's machines, so nothing has to be installed on a computer. Download the
+# "paisa-apk" artifact from the run page and install it on a phone. It is signed with Expo's public debug key,
+# so it is for trying the app; the bundle for Google Play needs the private upload key.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/**
+      - .github/workflows/android-apk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+      # Gradle bundles the JavaScript with Node, whatever installed the packages.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Write the native project from app.json
+        run: bunx expo prebuild --platform android --no-install --non-interactive
+
+      - name: Build the release APK
+        working-directory: apps/android/android
+        # Only the two architectures phones have: the on-device AI model is compiled once per architecture.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon --stacktrace
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: paisa-apk
+          path: apps/android/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
