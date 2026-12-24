@@ -1,6 +1,7 @@
 """Settings, read from environment variables (or a `.env` file beside this folder's README)."""
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET = "dev-only-secret-change-me"
@@ -56,6 +57,16 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @model_validator(mode="after")
+    def _use_psycopg_v3(self):
+        # Hosted PostgreSQL addresses usually come as postgres:// or postgresql://; SQLAlchemy's default driver
+        # for those schemes is psycopg2, which is not installed. Route both to the psycopg v3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if self.database_url.startswith(prefix):
+                self.database_url = f"postgresql+psycopg://{self.database_url[len(prefix):]}"
+                break
+        return self
 
 
 @lru_cache

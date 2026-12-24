@@ -27,3 +27,7 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Used when the project is deployed on Vercel with this folder as the project root: the ASGI app to serve.
+[tool.vercel]
+entrypoint = "app.main:app"

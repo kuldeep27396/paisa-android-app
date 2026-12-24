@@ -64,11 +64,11 @@ export function readPad(padId: number): number[] {
   "worklet";
   if (!padId) return [];
   const g = globalThis as any;
-  if (g.__lovablePadId !== padId) {
-    g.__lovablePad = g.expo.SharedObject.__resolveInWorklet(padId);
-    g.__lovablePadId = padId;
+  if (g.__padId !== padId) {
+    g.__pad = g.expo.SharedObject.__resolveInWorklet(padId);
+    g.__padId = padId;
   }
-  return g.__lovablePad.read();
+  return g.__pad.read();
 }
 
 export function padSource(snapshot: number[]): PadSource {

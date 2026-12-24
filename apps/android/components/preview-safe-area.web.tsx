@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
-import { isEditorOrigin } from "./lovable-preview-editor-origin";
+import { isEditorOrigin } from "./preview-editor-origin";
 
 type Insets = { top: number; bottom: number; left: number; right: number };
 
@@ -24,7 +24,7 @@ function parseInsets(payload: unknown): Insets | null {
  * them so useSafeAreaInsets lays out around the frame's notch and home
  * indicator. On native, or outside an iframe, this is a pass-through.
  */
-export function LovablePreviewSafeArea({ children }: { children: ReactNode }) {
+export function PreviewSafeArea({ children }: { children: ReactNode }) {
   // Start from zeros in the embedded-web case so the tree shape never changes
   // when real insets arrive — swapping between bare children and the Provider
   // would remount the whole Expo Router subtree.

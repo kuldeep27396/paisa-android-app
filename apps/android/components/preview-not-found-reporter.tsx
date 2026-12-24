@@ -3,6 +3,6 @@ export type NotFoundReporterProps = {
 };
 
 /** The not-found report is for Quick view only; a phone has no editor to tell. */
-export function LovablePreviewNotFoundReporter(_props: NotFoundReporterProps) {
+export function PreviewNotFoundReporter(_props: NotFoundReporterProps) {
   return null;
 }

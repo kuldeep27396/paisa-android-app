@@ -11,10 +11,10 @@ import { useEffect, useLayoutEffect } from "react";
 import { AppState, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { LovablePreviewErrorReporter } from "../components/lovable-preview-error-reporter";
-import { isEmbeddedWeb, LovablePreviewSafeArea } from "../components/lovable-preview-safe-area";
-import { LovablePreviewTextSelection } from "../components/lovable-preview-text-selection";
-import { LovableSimulatorGuard } from "../components/lovable-simulator-guard";
+import { PreviewErrorReporter } from "../components/preview-error-reporter";
+import { isEmbeddedWeb, PreviewSafeArea } from "../components/preview-safe-area";
+import { PreviewTextSelection } from "../components/preview-text-selection";
+import { SimulatorGuard } from "../components/simulator-guard";
 import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
 import { LockGate } from "../components/paisa/LockGate";
@@ -77,13 +77,13 @@ export default function RootLayout() {
   // A typeface that fails to load must not keep the app closed: the screens then fall back to the phone's own.
   const [fontsLoaded, fontsFailed] = useFonts(fontFiles);
 
-  const sampleParam = useGlobalSearchParams<{ "lovable-sample-data"?: string }>()["lovable-sample-data"];
+  const sampleParam = useGlobalSearchParams<{ "sample-data"?: string }>()["sample-data"];
 
   useEffect(() => {
-    // A link carrying lovable-sample-data=1 opens the app on a made-up book, for store screenshots.
+    // A link carrying sample-data=1 opens the app on a made-up book, for store screenshots.
     Linking.getInitialURL()
       .then((url) => {
-        if (url?.includes("lovable-sample-data=1")) setSampleMode(true);
+        if (url?.includes("sample-data=1")) setSampleMode(true);
       })
       .catch(() => {})
       .finally(() => void hydrateSession().finally(hydrate));
@@ -154,11 +154,11 @@ export default function RootLayout() {
     // Native gesture components need this root, and Expo Router does not provide it.
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <LovablePreviewErrorReporter>
-          <LovablePreviewSafeArea>
-            <LovableSimulatorGuard>
+        <PreviewErrorReporter>
+          <PreviewSafeArea>
+            <SimulatorGuard>
               <ThemeProvider value={navigationThemes[scheme]}>
-                <LovablePreviewTextSelection />
+                <PreviewTextSelection />
                 <ReduceMotionSync />
                 <OSBridge />
                 <StatusBar style="auto" />
@@ -205,9 +205,9 @@ export default function RootLayout() {
                 <Reminders />
                 <LockGate />
               </ThemeProvider>
-            </LovableSimulatorGuard>
-          </LovablePreviewSafeArea>
-        </LovablePreviewErrorReporter>
+            </SimulatorGuard>
+          </PreviewSafeArea>
+        </PreviewErrorReporter>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

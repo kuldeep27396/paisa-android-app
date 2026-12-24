@@ -25,7 +25,7 @@ input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"] {
 }
 `;
 
-export function LovablePreviewTextSelection() {
+export function PreviewTextSelection() {
   useEffect(() => {
     if (!__DEV__ || !isEmbeddedWeb) return;
     const style = document.createElement("style");

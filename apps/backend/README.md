@@ -35,9 +35,11 @@ Or everything at once (server, PostgreSQL and the local AI model): `JWT_SECRET=.
 After a change to `app/models.py`: `alembic revision --autogenerate -m "what changed"`, read the file it writes, then `alembic upgrade head`.
 
 ## Host it
-Any host that runs a Docker container and gives you an https address works; so does a small machine of your own.
+This project hosts it on **Vercel**: a Vercel project with this folder as its root and the FastAPI framework.
+`pyproject.toml`'s `[tool.vercel] entrypoint` points at the app, builds install `requirements.txt` and run
+`alembic upgrade head`, and `DATABASE_URL` comes from a PostgreSQL database in Vercel's marketplace. Any Docker host works too; the steps for that follow.
 
-1. **Database:** a PostgreSQL 16 database. Put its address in `DATABASE_URL`, starting `postgresql+psycopg://`.
+1. **Database:** a PostgreSQL 16 database. Put its address in `DATABASE_URL`; a plain `postgres://` or `postgresql://` address is moved to the psycopg v3 driver automatically.
 2. **Secret:** `python -c "import secrets; print(secrets.token_urlsafe(48))"` and put the result in `JWT_SECRET`. Changing it later signs everyone out.
 3. **Settings:** `ENVIRONMENT=production` (refuses the built-in secret and hides `/docs`), `CORS_ORIGINS` and `WEBSITE_URL` set to the website's address.
 4. **Start:** build the `Dockerfile` in this folder. Its start command brings the database up to date and serves on port 8000. On your own machine, `docker compose up --build` starts the server, PostgreSQL and the local AI model together.
@@ -49,11 +51,11 @@ Any host that runs a Docker container and gives you an https address works; so d
 The local AI model needs real memory (about 4 GB for `gemma3:4b`, more is better). On a small host, start with `AI_PROVIDER=none`: bill photos then answer "type it in" and everything else works.
 
 ## Point the app at it
-- Phone app: put the address in `SERVER_ADDRESS` in `expo/services/config.ts` (https, no trailing slash) and build the app again. `EXPO_PUBLIC_API_BASE_URL`, when set at build time, wins over it.
+- Phone app: put the address in `SERVER_ADDRESS` in `apps/android/services/config.ts` (https, no trailing slash) and build the app again. `EXPO_PUBLIC_API_BASE_URL`, when set at build time, wins over it.
 - Website: the same address in `SERVER_ADDRESS` in `src/lib/site.ts`, then publish the website again. `VITE_API_BASE_URL` wins over it.
 - Until they are set, both keep running on stand-in data.
 
-The server must be reachable over **https** in production: sign-in tokens and money records travel through it. Lovable hosts the website but cannot run a Python server, so this goes on your own hosting.
+The server must be reachable over **https** in production: sign-in tokens and money records travel through it. This project runs it on Vercel together with the website.
 
 ## Settings
 All in `.env.example`, each with a line saying what it does. The two that matter first: `JWT_SECRET` (the server refuses to start in production without it) and `DATABASE_URL`.
@@ -105,6 +107,7 @@ place through an invite, `relink()` rewrites every record from the guest's key t
 - `POST /account-deletion-requests` only records the request in the `account_deletion_requests` table. Someone has to read that table and act on it.
 
 ### Not built
-- A general limit on requests per caller (sign-up, lookups, photo uploads). Only wrong passwords and reset emails are limited here. Put the server behind a proxy or gateway that limits requests before it is public.
-- Email verification: an account can be made with an address the person does not own. Nothing is sent to that address except a reset link when someone asks for one.
+- A general limit on every endpoint (sign-up, lookups, …): only photo reading (30 an hour per person), card
+  suggestions (20 a day per person), wrong passwords and reset/confirmation emails are limited here. Put the server
+  behind a proxy or gateway that limits requests if you need more.
 - Push notifications.

@@ -12,4 +12,4 @@ Paisa signs people in to Google directly from the phone, so Google needs to know
    - Package name: `app.pb4a59ab3ebd447d6b6805a593f9fb4e4`
    - SHA-1 certificate fingerprint: Google asks for the fingerprint of the key that signs your app. After your first upload to Play Console it is listed there under App integrity → App signing. I have not been able to check that screen myself.
    - Open **Advanced settings** and tick **Enable custom URI scheme**. Without it, sign-in stops with "Error 400: invalid_request".
-7. **Copy the Client ID.** It ends in `.apps.googleusercontent.com`. Paste it in the answer box below. It is not a secret.
+7. **Copy the Client ID.** It ends in `.apps.googleusercontent.com`. Put it in `apps/android/lib/paisa/drive/config.ts` in the phone app and in `GOOGLE_CLIENT_IDS` on the server. It is not a secret.

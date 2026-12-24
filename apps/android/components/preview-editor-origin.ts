@@ -1,4 +1,4 @@
-// Same editor origins lovable.js trusts (script_tag/src/utils.ts); a parent is
+// Same editor origins the editor script trusts (script_tag/src/utils.ts); a parent is
 // not trusted merely for being the parent.
 export const EDITOR_ORIGINS = ["https://lovable.dev", "https://beta.lovable.dev", "https://gptengineer.app"];
 const EDITOR_ORIGIN_PATTERNS = [

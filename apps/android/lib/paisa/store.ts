@@ -48,7 +48,7 @@ export function useSampleMode(): boolean {
   return useSyncExternalStore(subscribe, isSampleMode, isSampleMode);
 }
 
-/** Opened by a link carrying `lovable-sample-data=1`; `=0` or a restart turns it off. Nothing saved is touched. */
+/** Opened by a link carrying `sample-data=1`; `=0` or a restart turns it off. Nothing saved is touched. */
 export function setSampleMode(on: boolean): void {
   if (on === (sample !== null)) return;
   sample = on ? buildSampleDb(todayIso()) : null;

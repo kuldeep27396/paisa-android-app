@@ -38,13 +38,13 @@ type ControlEvent = {
   at: number;
 };
 
-type LovableControlsModule = {
+type ShellControlsModule = {
   configure(slots: Record<string, OSControl>): void;
   getState(): { events: ControlEvent[] };
   removeEvents(ids: string[]): void;
 };
 
-const Controls = requireOptionalNativeModule<LovableControlsModule>("LovableControls");
+const Controls = requireOptionalNativeModule<ShellControlsModule>("LovableControls");
 
 /** True in a shell built with `LovableControls`; quick actions need only expo-quick-actions. */
 export const isOSAvailable = Controls != null;

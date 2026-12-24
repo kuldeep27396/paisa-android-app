@@ -1,9 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { EDITOR_ORIGINS, isEditorOrigin } from "./lovable-preview-editor-origin";
-import { LovablePreviewNotFoundReporter } from "./lovable-preview-not-found-reporter";
-import { isEmbeddedWeb } from "./lovable-preview-safe-area";
+import { EDITOR_ORIGINS, isEditorOrigin } from "./preview-editor-origin";
+import { PreviewNotFoundReporter } from "./preview-not-found-reporter";
+import { isEmbeddedWeb } from "./preview-safe-area";
 
 type RuntimeErrorPayload = {
   message: string;
@@ -24,7 +24,7 @@ const REPORT_DEDUPE_WINDOW_MS = 5000;
 const MAX_REPORTED_IDS = 100;
 const reportedAt = new Map<string, number>();
 
-// Installed by the editor-injected lovable.js, which forwards window errors and
+// Installed by the the editor's own script, which forwards window errors and
 // rejections itself; when present only boundary-caught errors need this file.
 function editorReportHook(): EditorReportHook | null {
   const hook = (window as WindowWithEditorHook).__lovableReportRuntimeError;
@@ -43,7 +43,7 @@ function markReported(id: string): boolean {
   return true;
 }
 
-// Compact mirror of lovable.js's stripSecretsFromText: error text can echo
+// Compact mirror of the editor script's stripSecretsFromText: error text can echo
 // request context, and the editor only redacts dev-server hosts downstream.
 function stripSecrets(text: string): string {
   return text
@@ -194,7 +194,7 @@ class PreviewErrorBoundary extends Component<{ children: ReactNode }, BoundarySt
   }
 }
 
-export function LovablePreviewErrorReporter({ children }: { children: ReactNode }) {
+export function PreviewErrorReporter({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isEmbeddedWeb) return;
     return installGlobalHandlers();
@@ -203,7 +203,7 @@ export function LovablePreviewErrorReporter({ children }: { children: ReactNode 
   if (!isEmbeddedWeb) return children;
   return (
     <PreviewErrorBoundary>
-      <LovablePreviewNotFoundReporter postToEditor={postToEditor} />
+      <PreviewNotFoundReporter postToEditor={postToEditor} />
       {children}
     </PreviewErrorBoundary>
   );

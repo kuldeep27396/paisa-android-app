@@ -30,5 +30,5 @@ Everything needed to put Paisa on Google Play is in this folder, so it travels w
 
 ## Keeping this pack true
 - The listing text also lives in `apps/android/store.config.json` and the pictures in `apps/android/assets/play/`, which is where Lovable's Publish screen reads them. Change both places together.
-- Remake the screenshots after a visible change to Home, speaking, balances, UPI, credit cards, Insights, Friends or Budgets. They are captured at 1080 x 1920 from the app opened with `?lovable-sample-data=1`, which shows the made-up book in `apps/android/lib/sample-data.ts`.
+- Remake the screenshots after a visible change to Home, speaking, balances, UPI, credit cards, Insights, Friends or Budgets. They are captured at 1080 x 1920 from the app opened with `?sample-data=1`, which shows the made-up book in `apps/android/lib/sample-data.ts`.
 - When the app starts or stops collecting something, update the Data safety table in `form-answers.md` and the privacy policy (`apps/android/lib/paisa/privacyPolicy.ts` and `src/lib/privacy-policy.ts`) together.
