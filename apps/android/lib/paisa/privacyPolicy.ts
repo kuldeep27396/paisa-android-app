@@ -30,6 +30,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
     body: [
       "Once you are signed in, the app sends the server the people and groups you add, your expenses and how they are split, your payments and whether they are confirmed, your friends, and the invites you make. Budgets, ways to pay, categories, income, reminders and app settings stay on your phone.",
       "A guest is someone you add by name alone. Their name, and a UPI ID if you type one in, are stored with your records. Add only people who would expect you to.",
+      "The server is run for Paisa on Vercel, in its Mumbai region (India), and the database on Neon, in its Singapore region. Those companies provide the machines; only the developer can read what is stored.",
     ],
   },
   {

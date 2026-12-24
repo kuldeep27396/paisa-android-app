@@ -113,6 +113,12 @@ def test_an_expired_invite_is_not_found(client, asha, bala):
     assert bala.post(f"/api/v1/invites/{invite['token']}/claim", {"guest_id": None}).status_code == 404
 
 
+def test_an_unknown_invite_is_not_found(client, bala):
+    # The website asks about whatever token is in the link; a made-up one must answer 404, not crash.
+    assert client.get("/api/v1/invites/not-a-real-token").status_code == 404
+    assert bala.post("/api/v1/invites/not-a-real-token/claim", {"guest_id": None}).status_code == 404
+
+
 def test_an_invite_cannot_be_made_for_someone_elses_group(asha, bala):
     asha.me_person("a-me")
     asha.push("groups", "flat", group(["a-me"]))

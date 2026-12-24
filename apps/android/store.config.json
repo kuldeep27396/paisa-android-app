@@ -20,7 +20,7 @@
           "friends"
         ],
         "promoText": "Split bills in rupees, settle by UPI and track budgets. Works on your phone before you sign in.",
-        "privacyPolicyUrl": "https://paisa-pals-spending-circle.lovable.app/privacy-policy"
+        "privacyPolicyUrl": "https://paisa-pals.vercel.app/privacy-policy"
       }
     }
   },

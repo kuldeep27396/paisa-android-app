@@ -33,8 +33,10 @@ def _iso(moment: datetime) -> str:
 
 def _live(db: Session, token: str) -> Invite:
     invite = db.get(Invite, token)
-    expires = invite.expires_at if invite is None or invite.expires_at.tzinfo else invite.expires_at.replace(tzinfo=timezone.utc)
-    if invite is None or expires <= datetime.now(timezone.utc):
+    if invite is None:
+        raise HTTPException(404, "This invite has expired. Ask for a new one.")
+    expires = invite.expires_at if invite.expires_at.tzinfo else invite.expires_at.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
         raise HTTPException(404, "This invite has expired. Ask for a new one.")
     return invite
 

@@ -4,7 +4,7 @@ Paisa signs people in to Google directly from the phone, so Google needs to know
 
 1. **New project.** Create a project and name it "Paisa".
 2. **Turn on Drive.** APIs & Services → Library → search "Google Drive API" → Enable.
-3. **Describe the app.** Google Auth Platform → Branding: app name "Paisa", your support email, and the privacy policy link `https://paisa-pals-spending-circle.lovable.app/privacy`.
+3. **Describe the app.** Google Auth Platform → Branding: app name "Paisa", your support email, and the privacy policy link `https://paisa-pals.vercel.app/privacy-policy`.
 4. **Who can use it.** Google Auth Platform → Audience: choose **External**, then press **Publish app**. If it stays in "Testing", Google signs everyone out after 7 days.
 5. **What Paisa may do.** Google Auth Platform → Data access → Add scopes → tick `.../auth/drive.file` ("See, edit, create and delete only the specific Google Drive files you use with this app").
 6. **Create the ID.** Google Auth Platform → Clients → Create client:

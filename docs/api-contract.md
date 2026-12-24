@@ -7,7 +7,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 **Changed in v2** (each is marked **v2** below): two-way pull sync, `refresh_token` and `POST /auth/refresh`, new fields on synced expenses and groups, `updated_at` on every synced record, `category` and `line_items` on the bill-photo draft, and a lookup answer with no `upi_vpa`.
 
 ## Switching the app from demo mode to your server
-- Phone app: fill in `SERVER_ADDRESS` in `apps/android/services/config.ts` (or set `EXPO_PUBLIC_API_BASE_URL`, which wins) with the server's address (https, no trailing slash). Website: `SERVER_ADDRESS` in `src/lib/site.ts`.
+- Phone app and website: the server's address is `SERVER_ADDRESS` in `apps/android/services/config.ts` and in `src/lib/site.ts` (https, no trailing slash; today `https://paisa-server.vercel.app`). `EXPO_PUBLIC_API_BASE_URL` and `VITE_API_BASE_URL` win over it.
 - Phone app, from the environment: `EXPO_PUBLIC_API_BASE_URL` is the same address. `EXPO_PUBLIC_USE_MOCK_API=true` forces demo mode back on.
 - Website: set `VITE_API_BASE_URL` (and `VITE_USE_MOCK_API=true` to force demo mode).
 - Invite links are built from `EXPO_PUBLIC_INVITE_BASE_URL`, which defaults to the published website.

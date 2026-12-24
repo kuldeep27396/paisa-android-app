@@ -14,4 +14,4 @@ cd apps/android && bun install && bun run dev
 bun install && bun run dev
 ```
 
-This project is connected to [Lovable](https://lovable.dev); see the last section of `CONTEXT.md` for working alongside it.
+The website and the server are deployed on Vercel; see the last section of `CONTEXT.md` for where everything is hosted.

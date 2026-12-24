@@ -51,3 +51,4 @@ credentials.json
 
 # Agent working files (review notes and tree snapshots)
 .superpowers/
+.env*

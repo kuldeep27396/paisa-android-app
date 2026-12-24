@@ -25,7 +25,7 @@ shows the website's invite page, which still works and hands over to the app.
 
 1. Publish the website again, then check `https://<your site>/.well-known/assetlinks.json` opens and shows the JSON.
 2. The app must also claim the links. `apps/android/app.json` already has an `intentFilters` entry for
-   `https://paisa-pals-spending-circle.lovable.app` with path prefix `/invite`. Check that it has `"autoVerify": true`
+   `https://paisa-pals.vercel.app` with path prefix `/invite`. Check that it has `"autoVerify": true`
    and, if the website moves to another domain, change the `host` there and `EXPO_PUBLIC_INVITE_BASE_URL`.
 3. Changes to `app.json` need a new build of the app before they take effect.
 4. Verify on a phone: `adb shell pm get-app-links app.pb4a59ab3ebd447d6b6805a593f9fb4e4` should say `verified` for the host.

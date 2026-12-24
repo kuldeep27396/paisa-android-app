@@ -17,7 +17,7 @@
 - A refusal the app shows to a person is written in plain words (FastAPI `detail` string, contract rule).
 - Backend tests run with `cd apps/backend && .venv/bin/pytest` (create the venv with `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"` if missing). Phone rule tests: `cd apps/android && bun test` (257 passing now; must stay green). Website: `bun run test` at the repo root.
 - The contract, the server and both typed API layers change together (project rule); so do the two privacy-policy copies (`apps/android/lib/paisa/privacyPolicy.ts` and `src/lib/privacy-policy.ts` — same text, change both).
-- This folder may not be a git repository; if `git status` fails, treat the Commit steps as checkpoints and skip them (do not `git init` without the owner asking — the project is connected to Lovable through Git otherwise).
+- This folder may not be a git repository; if `git status` fails, treat the Commit steps as checkpoints and skip them (do not `git init` without the owner asking).
 - No new dependencies. Everything below uses packages already installed.
 
 ---

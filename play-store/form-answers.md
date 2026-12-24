@@ -18,7 +18,7 @@ Checked on 24 December 2026 against the app as it is built today. Fill the Play 
 | Feature graphic | `images/feature-graphic.png` | 1024 x 500 PNG |
 | Phone screenshots | `images/screenshot-1.png` to `screenshot-8.png` | eight at 1080 x 1920, each under 8 MB, made-up people and made-up cards only |
 
-The pictures are in `images/` in this folder, and Lovable shows the same ones in Publish → Edit app info. Tablet and Chromebook screenshots are optional; none are made.
+The pictures are in `images/` in this folder. Tablet and Chromebook screenshots are optional; none are made.
 
 ## 3. Store settings
 - Category: Finance
@@ -28,7 +28,7 @@ The pictures are in `images/` in this folder, and Lovable shows the same ones in
 
 ## 4. App content
 ### Privacy policy
-- https://paisa-pals-spending-circle.lovable.app/privacy-policy
+- https://paisa-pals.vercel.app/privacy-policy
 - The older address ending in /privacy still works and lands on the same page.
 
 ### App access
@@ -57,7 +57,7 @@ This section changed completely on 24 December, when Paisa got accounts and a se
 - Is all of the user data collected by your app encrypted in transit? Yes, as long as your server is reached over https only.
 - Do you provide a way for users to request that their data is deleted? Yes.
 - Account creation: Yes, with email and password, and with Google.
-- Delete account URL: https://paisa-pals-spending-circle.lovable.app/delete-account
+- Delete account URL: https://paisa-pals.vercel.app/delete-account
 
 Data types to declare as collected (purpose: App functionality and Account management; not used for advertising or analytics):
 
@@ -104,7 +104,7 @@ Not collected: location, contacts, messages (the app never reads SMS), browsing 
 Storage, draw-over-other-apps and advertising ID permissions are blocked. The app asks for no storage or photo-library permission; a bill photo is picked through the phone's own picker. None of these permissions needs an extra declaration form in Play Console.
 
 ## 6. Upload and testing
-1. In Lovable, open Publish → Play Store (Android), connect your Play Console account and press **Build and upload**. This puts the app on the internal testing track as a draft. If that row shows **Download** instead, download the file on a computer and upload it under Releases in Play Console.
+1. Build the Android App Bundle on your own computer (`play-store/README.md`, "Build the app locally") and upload it in Play Console under Releases. This puts the app on the internal testing track as a draft.
 2. An upload alone does not publish the app.
 3. If your Play Console account is a personal one created after 13 November 2023, Google requires a closed test first: at least 12 testers who stay opted in for 14 days in a row. Internal testing does not count.
 4. In Play Console: Closed testing → Create new release → add the uploaded bundle → add testers (an email list or a Google Group) → roll out.
@@ -119,9 +119,8 @@ Storage, draw-over-other-apps and advertising ID permissions are blocked. The ap
 > Tell me what breaks or confuses you by replying here or at kuldeep.pal.eng@gmail.com. Thank you!
 
 ## 7. Still to do before a public release
-- Host the FastAPI server in `apps/backend/` and point the app at it (`apps/backend/README.md`). Until then the app runs in demo mode on stand-in data, and must not be released like that.
-- Decide where the server is hosted, so the privacy policy can name the country your data is kept in.
-- Publish the website again so /privacy-policy, /terms and /delete-account are live.
+- Make the first local release build of the app (`play-store/README.md`, "Build the app locally").
+- Create a test account in the app on the live server, for Google's reviewers.
 - Try on a real Android phone: sign-in, speaking an expense, a bill photo from camera and gallery, an invite link opening the app, a UPI app opening with the amount, copying the UPI ID, a reminder appearing, saving a backup and a CSV file, the AI model download, app lock.
 - Have the terms of use and the privacy policy read by someone qualified. I wrote them from how the app works; they are not legal advice.
 - A Hindi speaker's read of the Hindi wording.

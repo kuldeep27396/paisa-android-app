@@ -54,7 +54,7 @@ pytest               # 51 tests at the time of writing; must stay green
 uvicorn app.main:app --reload
 ```
 
-This is one repository with three parts that are built separately: the website at the root (Lovable builds and hosts it, so it stays there), the phone app in `apps/android/`, and the server in `apps/backend/`. They share no code; the contract between them is `docs/api-contract.md`.
+This is one repository with three parts that are built separately: the website at the root (deployed on Vercel as `paisa-web`, live at https://paisa-pals.vercel.app), the phone app in `apps/android/`, and the server in `apps/backend/` (deployed on Vercel as `paisa-server`, live at https://paisa-server.vercel.app). They share no code; the contract between them is `docs/api-contract.md`. Section 8 says how each is deployed.
 
 - Add Expo or React Native packages with `bunx expo install <pkg>` inside `apps/android/`, never a bare `bun add`.
 - The app uses native modules (speech recognition, local authentication, `llama.rn`, secure store), so it needs a development build on a device; Expo Go will not run all of it.
@@ -64,7 +64,7 @@ Settings read from the environment (none are secret):
 
 | Variable | Used by | Meaning |
 | --- | --- | --- |
-| `EXPO_PUBLIC_API_BASE_URL` | phone | FastAPI server address. Wins over the `SERVER_ADDRESS` line in `apps/android/services/config.ts`, which is the usual place to set it. Both empty → the app runs on stand-in data. |
+| `EXPO_PUBLIC_API_BASE_URL` | phone | FastAPI server address. Wins over `SERVER_ADDRESS` in `apps/android/services/config.ts`, the usual place to set it (today the Vercel server). Both empty → the app runs on stand-in data; `EXPO_PUBLIC_USE_MOCK_API=true` gets that even with an address set. |
 | `EXPO_PUBLIC_USE_MOCK_API` | phone | `true` forces stand-in data. |
 | `EXPO_PUBLIC_INVITE_BASE_URL` | phone | Website address used in invite links. |
 | `VITE_API_BASE_URL`, `VITE_USE_MOCK_API` | website | Same, for the website; the usual place is `SERVER_ADDRESS` in `src/lib/site.ts`. |
@@ -147,20 +147,17 @@ Words
 ## 7. Where things stand
 
 See `docs/product.md` for the full list with status, and `roadmap.md` for open work. In short: the app runs
-end to end on stand-in data; the FastAPI server in `apps/backend/` passes its own tests but is not hosted; on 24 Dec a browser copy of the app was tried against the server and sign-up, expense sync, a friend request and a second phone receiving it all worked; Google sign-in and the Drive backup wait
+end to end on stand-in data; the FastAPI server in `apps/backend/` passes its own tests and is hosted on Vercel; on 24 Dec a browser copy of the app was tried against the server and sign-up, expense sync, a friend request and a second phone receiving it all worked; Google sign-in and the Drive backup wait
 for a Client ID; the Hindi wording exists for every screen but has not been read by a Hindi speaker; nothing has been tried on a real phone yet.
 
-Since then (24 Dec, later): sign-in lock (8 wrong passwords → 15 minutes), a Forgot-password flow (needs an email service on the server before real mails go out). The published website is stale — `/privacy-policy`, `/terms` and `/delete-account` return "not found" on the live site; republish it. All suites re-verified after the move below: `apps/android` 257 bun tests, `apps/backend` 75 pytest, website 1 vitest.
+Since then (24 Dec, later): sign-in lock (8 wrong passwords → 15 minutes), a Forgot-password flow (needs an email service on the server before real mails go out), email verification, an hourly limit on photo reads and card suggestions. The website and the server are live on Vercel, so `/privacy-policy`, `/terms` and `/delete-account` answer again. All suites re-verified: `apps/android` 257 bun tests, `apps/backend` 78 pytest, website 1 vitest.
 
-This moved to a monorepo layout on 24 Dec 2026: the phone app is `apps/android/` (was `expo/`), the server `apps/backend/` (was `backend/`), and the website stays at the root (`src/`) because Lovable builds and hosts it there. New work starts from this layout; the three parts still share no code — `docs/api-contract.md` is the contract.
+This moved to a monorepo layout on 24 Dec 2026: the phone app is `apps/android/` (was `expo/`), the server `apps/backend/` (was `backend/`), and the website stays at the root (`src/`). The same day the project left Lovable: its build plugin is replaced by a plain `vite.config.ts`, and its name is gone from the app's files. New work starts from this layout; the three parts still share no code — `docs/api-contract.md` is the contract.
 
-## 8. Working alongside Lovable
+## 8. Where things are hosted
+The project left Lovable on 24 Dec 2026. Everything is deployed from this repository with the Vercel CLI, on the team "Kuldeep Pal's projects".
 
-This project is connected to Lovable. Two ways to keep working with it:
-
-- **Git.** With GitHub sync on, commits pushed to the synced branch appear in Lovable, and Lovable's changes arrive as commits. Do not force-push or rewrite pushed history.
-- **Lovable MCP.** An agent can ask Lovable for help or hand it a task through the MCP server at `https://mcp.lovable.dev`.
-  - Claude Code: `claude mcp add --transport http lovable "https://mcp.lovable.dev"`, then sign in to Lovable in the browser when a Lovable tool first runs.
-  - Cursor: add a `lovable` entry with `"type": "http"` and `"url": "https://mcp.lovable.dev"` to `.cursor/mcp.json`; see https://docs.lovable.dev/integrations/lovable-mcp-server for the exact entry.
-  - The connected agent acts with the owner's Lovable account: it can use credits, edit and publish projects. Connect it deliberately.
-- Some things are Lovable's to change, not yours by hand; the block at the top of `AGENTS.md` lists them.
+- **Website**: Vercel project `paisa-web`, built from the repository root by Vite and Nitro (preset `vercel`), live at https://paisa-pals.vercel.app. `vercel deploy --prod -p paisa-web` from the repository root deploys it.
+- **Server**: Vercel project `paisa-server` with `apps/backend` as its root directory, the FastAPI framework, entry point `app.main:app` and a build step that runs `alembic upgrade head` (both in `apps/backend/pyproject.toml`), live at https://paisa-server.vercel.app. `vercel deploy --prod -p paisa-server` from the repository root deploys it. Its settings are environment variables on that project (`JWT_SECRET`, `ENVIRONMENT`, `CORS_ORIGINS`, `WEBSITE_URL`), and its database is a PostgreSQL from Vercel's marketplace (Neon, `paisa-db`, Singapore) linked to the production environment. Preview deployments have no database.
+- **Android app**: built on the owner's computer from `apps/android/` (`play-store/README.md`, "Build the app locally"), against the server address in `apps/android/services/config.ts`.
+- Both projects deploy by hand until the repository is connected to them in Vercel; that needs Vercel's GitHub app allowed on the repository.

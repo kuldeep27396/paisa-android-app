@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # Comma-separated. The Google sign-in client IDs whose ID tokens this server accepts.
     google_client_ids: str = ""
     # Comma-separated origins allowed to call from a browser (the website).
-    cors_origins: str = "https://paisa-pals-spending-circle.lovable.app"
+    cors_origins: str = "https://paisa-pals.vercel.app"
     # "local" reads bill photos with a model running on your own machine (an Ollama server); "none" turns reading off.
     # Photos are never sent to an outside AI service.
     ai_provider: str = "none"
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     login_max_failures: int = 8
     login_lock_minutes: int = 15
     # "Forgot password" emails. Without SMTP_HOST the feature is off and the app says so.
-    website_url: str = "https://paisa-pals-spending-circle.lovable.app"
+    website_url: str = "https://paisa-pals.vercel.app"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

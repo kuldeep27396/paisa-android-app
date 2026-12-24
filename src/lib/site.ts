@@ -1,10 +1,10 @@
 import { PRIVACY_CONTACT } from "@/lib/privacy-policy";
 
 /**
- * The address of your hosted FastAPI server, like "https://api.example.com". Fill in this one line when the
- * server is live, and the same line in expo/services/config.ts. Empty: the pages work without a server.
+ * The address of the hosted FastAPI server. Change this one line when the server moves, and the same line in
+ * apps/android/services/config.ts. Empty: the pages work without a server.
  */
-export const SERVER_ADDRESS = "";
+export const SERVER_ADDRESS = "https://paisa-server.vercel.app";
 
 export const APP_NAME = "Paisa";
 export const DEVELOPER_NAME = "Kuldeep Pal";

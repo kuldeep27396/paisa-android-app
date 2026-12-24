@@ -1,6 +1,6 @@
 # Paisa — store listing text
 
-Copy these into Play Console → Grow → Store presence → Main store listing. The same text is in `apps/android/store.config.json`, which is what Lovable's Publish screen reads; when you change one, change the other.
+Copy these into Play Console → Grow → Store presence → Main store listing. The same text is in `apps/android/store.config.json`, a machine-readable copy; when you change one, change the other.
 
 ## App name (28 of 30 characters)
 

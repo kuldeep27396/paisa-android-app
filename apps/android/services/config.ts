@@ -1,11 +1,11 @@
 /**
- * The address of your hosted FastAPI server, like "https://api.example.com". This is the one line to fill in
- * when the server is live; the app is then built against it. The EXPO_PUBLIC_API_BASE_URL setting, when given,
- * wins over it. Must be https: Android refuses plain http in an installed app.
+ * The address of the hosted FastAPI server. This is the one line to change when the server moves; the app is then
+ * built against it. The EXPO_PUBLIC_API_BASE_URL setting, when given, wins over it. Must be https: Android refuses
+ * plain http in an installed app. EXPO_PUBLIC_USE_MOCK_API=true builds the app on stand-in data instead.
  */
-export const SERVER_ADDRESS = "";
+export const SERVER_ADDRESS = "https://paisa-server.vercel.app";
 
-/** The address the app uses, without a trailing slash. Empty until a server exists. */
+/** The address the app uses, without a trailing slash. Empty when the app runs on stand-in data. */
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || SERVER_ADDRESS).replace(/\/+$/, "");
 
 /**
@@ -15,7 +15,7 @@ export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || SERVER_ADDR
 export const USE_MOCK_API = API_BASE_URL === "" || process.env.EXPO_PUBLIC_USE_MOCK_API === "true";
 
 /** Invite links open this website, which hands over to the app. */
-export const INVITE_BASE_URL = (process.env.EXPO_PUBLIC_INVITE_BASE_URL ?? "https://paisa-pals-spending-circle.lovable.app").replace(/\/+$/, "");
+export const INVITE_BASE_URL = (process.env.EXPO_PUBLIC_INVITE_BASE_URL ?? "https://paisa-pals.vercel.app").replace(/\/+$/, "");
 
 export const inviteUrl = (token: string): string => `${INVITE_BASE_URL}/invite/${encodeURIComponent(token)}`;
 

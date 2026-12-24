@@ -12,8 +12,8 @@ services:
       AI_PROVIDER: local
       LOCAL_AI_URL: http://ollama:11434
       LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-gemma3:4b}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://paisa-pals-spending-circle.lovable.app}
-      WEBSITE_URL: ${WEBSITE_URL:-https://paisa-pals-spending-circle.lovable.app}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://paisa-pals.vercel.app}
+      WEBSITE_URL: ${WEBSITE_URL:-https://paisa-pals.vercel.app}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

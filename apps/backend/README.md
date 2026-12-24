@@ -51,9 +51,8 @@ This project hosts it on **Vercel**: a Vercel project with this folder as its ro
 The local AI model needs real memory (about 4 GB for `gemma3:4b`, more is better). On a small host, start with `AI_PROVIDER=none`: bill photos then answer "type it in" and everything else works.
 
 ## Point the app at it
-- Phone app: put the address in `SERVER_ADDRESS` in `apps/android/services/config.ts` (https, no trailing slash) and build the app again. `EXPO_PUBLIC_API_BASE_URL`, when set at build time, wins over it.
-- Website: the same address in `SERVER_ADDRESS` in `src/lib/site.ts`, then publish the website again. `VITE_API_BASE_URL` wins over it.
-- Until they are set, both keep running on stand-in data.
+- Phone app and website: the address is `SERVER_ADDRESS` in `apps/android/services/config.ts` and in `src/lib/site.ts` (https, no trailing slash); today it is `https://paisa-server.vercel.app`. Change it there when the server moves, then build the app and deploy the website again. `EXPO_PUBLIC_API_BASE_URL` and `VITE_API_BASE_URL`, when set, win over it.
+- Empty, both keep running on stand-in data.
 
 The server must be reachable over **https** in production: sign-in tokens and money records travel through it. This project runs it on Vercel together with the website.
 

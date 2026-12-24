@@ -108,7 +108,7 @@
           "data": [
             {
               "scheme": "https",
-              "host": "paisa-pals-spending-circle.lovable.app",
+              "host": "paisa-pals.vercel.app",
               "pathPrefix": "/invite"
             }
           ],
