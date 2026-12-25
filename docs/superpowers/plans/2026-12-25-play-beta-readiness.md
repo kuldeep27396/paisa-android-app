@@ -236,7 +236,7 @@ Existing check commands:
 - [ ] Test invite links with the app installed, not installed, signed out and signed in; include expired/invalid links.
 - [ ] Verify a database backup can be restored into a separate database.
 - [x] Document monitoring of existing server errors, mail failures, deletion requests and reports. Keep logs free of credentials and financial payloads.
-- [ ] Record the last known good backend/web deployment, compatible schema, and how to stop a bad beta rollout. Installed app repair normally means a new higher-version release.
+- [x] Record the last known good backend/web deployment, compatible schema, and how to stop a bad beta rollout. Installed app repair normally means a new higher-version release.
 - [x] Keep older beta clients working while server changes ship; use additive contract/migration changes where possible.
 
 **Pass when:** Play-installed invites work and the owner can handle a failed deployment, support report or deletion request without guessing.

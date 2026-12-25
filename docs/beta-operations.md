@@ -62,9 +62,9 @@ sees on password reset (by design, so addresses cannot be probed).
 - Website (`paisa-web`) and server (`paisa-server`) deploy from pushes to `main` via Vercel.
   The server build runs `alembic upgrade head` (see `apps/backend/pyproject.toml`), so a deploy
   both ships code and migrates. Schema head after the 25 Dec 2026 change: `0007`.
-- Record here, after each release, the deployment ids that are known good:
-  - server: `_fill in after the first deploy of this change_`
-  - website: `_fill in after the first deploy of this change_`
+- Known good as of 25 Dec 2026 (commit `860a8f8`, Checks run `51755875736` all green, `/health` and `/api/v1/ai/capabilities` verified live):
+  - server: `dpl_GwAUfDrCaWzHA9bp5EpbZYFkM9PZ` (paisa-server-3vgram7xq)
+  - website: `dpl_2XdgUiEvAoopHM3K9DuV197uzW1K` (paisa-1rbi09yol)
 - Rollback (web/server): promote the previous deployment in the Vercel dashboard. Migrations in
   this release are additive (new columns/tables with defaults), so an older server build keeps
   working against the newer schema; do not run `alembic downgrade` against production data.
