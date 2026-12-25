@@ -106,6 +106,12 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
     ],
   },
   {
+    title: "Signing in with Clerk (optional)",
+    body: [
+      "Paisa also offers signing in through Clerk, a sign-in service run by Clerk, Inc. If you use it — with an email code, Google, or a Clerk password — your email address and sign-in activity are processed by Clerk solely to prove who you are, and Paisa's server receives your Clerk user ID and email address to link your Paisa account. Clerk sign-in is optional: the built-in email-and-password and direct Google sign-ins remain available, and no Clerk data is collected unless you choose it.",
+    ],
+  },
+  {
     title: "Sharing and selling",
     body: [
       "We do not sell your data and do not use it for advertising. It is shared only with the friends and group members described above, and where the law requires it.",

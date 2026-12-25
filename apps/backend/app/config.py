@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     invite_days: int = 7
     # Comma-separated. The Google sign-in client IDs whose ID tokens this server accepts.
     google_client_ids: str = ""
+    # Clerk (optional second sign-in provider). Empty JWKS URL keeps it switched off.
+    clerk_jwks_url: str = ""
+    clerk_secret_key: str = ""
     # Comma-separated origins allowed to call from a browser (the website).
     cors_origins: str = "https://paisa-pals.vercel.app"
     # "local" reads bill photos with a model running on your own machine (an Ollama server); "none" turns reading off.

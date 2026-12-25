@@ -14,6 +14,13 @@ export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || SERVER_ADDR
  */
 export const USE_MOCK_API = API_BASE_URL === "" || process.env.EXPO_PUBLIC_USE_MOCK_API === "true";
 
+/**
+ * Clerk's publishable key (pk_test_… or pk_live_…), set at build time. Empty keeps Clerk switched off:
+ * the app then offers only the built-in email/password and direct Google sign-in, exactly as before.
+ */
+export const CLERK_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
+export const clerkConfigured: boolean = CLERK_PUBLISHABLE_KEY !== "" && !USE_MOCK_API;
+
 /** Invite links open this website, which hands over to the app. */
 export const INVITE_BASE_URL = (process.env.EXPO_PUBLIC_INVITE_BASE_URL ?? "https://paisa-pals.vercel.app").replace(/\/+$/, "");
 

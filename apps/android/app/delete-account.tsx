@@ -3,6 +3,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ClerkReauthButton } from "@/components/paisa/ClerkSignIn";
 import { GoogleButton } from "@/components/paisa/GoogleButton";
 import { ConfirmSheet, Field, useMoney } from "@/components/paisa/kit";
 import { OfflineBanner } from "@/components/paisa/remote";
@@ -20,6 +21,7 @@ import { act, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
 import { endSession, useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
+import { clerkConfigured } from "@/services/config";
 
 /** Deleting the account, or with no account, everything on this phone. It warns and explains, and never blocks. */
 export default function DeleteAccount() {
@@ -53,7 +55,7 @@ export default function DeleteAccount() {
   };
 
   /** Asks again who it is, then deletes on the server, and only then clears this phone. */
-  const deleteAccount = async (proof: { password: string } | { googleIdToken: string }) => {
+  const deleteAccount = async (proof: { password: string } | { googleIdToken: string } | { clerkToken: string }) => {
     setBusy(true);
     setError(null);
     try {
@@ -124,6 +126,12 @@ export default function DeleteAccount() {
                   <Button className={busy || !password ? "min-h-[52px] bg-destructive opacity-40" : "min-h-[52px] bg-destructive active:bg-destructive/90"} disabled={busy || !password} onPress={() => void deleteAccount({ password })}>
                     {busy ? "Deleting…" : "Delete account and all data"}
                   </Button>
+                </>
+              ) : clerkConfigured && session.user.clerkId ? (
+                <>
+                  <Text className={body}>Confirm with Clerk once more, and your account is deleted straight after.</Text>
+                  <ClerkReauthButton expectedClerkId={session.user.clerkId} disabled={busy} onToken={(token) => void deleteAccount({ clerkToken: token })} onError={setError} />
+                  {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
                 </>
               ) : (
                 <>

@@ -480,9 +480,18 @@ export const HI: Dictionary = {
     "Report": "रिपोर्ट करें",
     "Unblock": "ब्लॉक हटाएँ",
     "Send report": "रिपोर्ट भेजें",
+    // Clerk sign-in (email code / Google)
+    "Email me a sign-in code": "मुझे साइन-इन कोड ईमेल करें",
+    "Enter the code from your email": "अपने ईमेल से कोड डालें",
+    "Code from your email": "ईमेल से मिला कोड",
+    "Verify code": "कोड जाँचें",
+    "Send a new code": "नया कोड भेजें",
+    "Confirm with Clerk and delete": "Clerk से पुष्टि करके हटाएँ",
+    "That code did not sign you in. Check it and try again.": "उस कोड से साइन-इन नहीं हुआ। कोड जाँचकर फिर कोशिश करें।",
   },
   patterns: [
     ['Hello, {0}', 'नमस्ते, {0}'],
+    ['Enter the code sent to {0}.', '{0} पर भेजा कोड डालें।'],
     ['Your spending in {0}', '{0} में आपका खर्च'],
     ['{0} owes you', '{0} को आपको देना है'],
     ['You owe {0}', 'आपको {0} को देना है'],

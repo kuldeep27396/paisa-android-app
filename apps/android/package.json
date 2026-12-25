@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {
+    "@clerk/clerk-expo": "^2.20.0",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/material-symbols": "0.4.52",
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",

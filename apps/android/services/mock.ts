@@ -115,6 +115,16 @@ export const mockApi: Api = {
     await save();
     return asSession(found);
   },
+  async signInWithClerk(input) {
+    await pause();
+    const s = await load();
+    const found =
+      s.users.find((u) => u.provider === "clerk") ??
+      newUser(s, { email: "you@clerk.example.com", password: null, displayName: "Clerk account (demo)", provider: "clerk", emailVerified: true, termsAcceptedAt: input.termsAccepted ? new Date().toISOString() : null, clerkId: "user_demo_clerk" });
+    if (input.termsAccepted && !found.termsAcceptedAt) found.termsAcceptedAt = new Date().toISOString();
+    await save();
+    return asSession(found);
+  },
   async signOut() {
     await pause();
   },
@@ -130,6 +140,7 @@ export const mockApi: Api = {
   async reauthenticate(input) {
     const { me } = await signedIn();
     if ("password" in input && me.password !== input.password) throw new ApiError("invalid", "That password is not right.");
+    if ("clerkToken" in input && (!me.clerkId || input.clerkToken !== `mock-clerk-${me.id}`)) throw new ApiError("invalid", "That is a different Clerk account.");
     return `mock-reauth-${uuid()}`;
   },
 

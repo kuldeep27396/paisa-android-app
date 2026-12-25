@@ -36,6 +36,8 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # The Clerk user id ("user_...") when this account signs in through Clerk.
+    clerk_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(120))
     username: Mapped[str | None] = mapped_column(String(30), unique=True)
     upi_vpa: Mapped[str | None] = mapped_column(String(320))

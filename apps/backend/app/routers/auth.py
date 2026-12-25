@@ -3,6 +3,8 @@ import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
+import httpx
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -38,6 +40,58 @@ def get_google_verifier() -> GoogleVerifier:
     return _verify_with_google
 
 
+# Returns a Clerk session token's claims ({"sub", ...}), or raises ValueError. Tests swap in their own.
+ClerkVerifier = Callable[[str], dict]
+# Returns {"email", "name", "email_verified"} for a Clerk user id, or raises. Tests swap in their own.
+ClerkUserLookup = Callable[[str], dict]
+
+_jwks_clients: dict[str, jwt.PyJWKClient] = {}
+
+
+def _verify_with_clerk(token: str) -> dict:
+    jwks_url = get_settings().clerk_jwks_url.strip()
+    if not jwks_url:
+        raise ValueError("Clerk sign-in is not set up on this server.")
+    client = _jwks_clients.get(jwks_url)
+    if client is None:
+        client = jwt.PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=300)
+        _jwks_clients[jwks_url] = client
+    signing_key = client.get_signing_key_from_jwt(token)
+    claims = jwt.decode(token, signing_key.key, algorithms=["RS256"], options={"verify_aud": False})
+    issuer = jwks_url.removesuffix("/.well-known/jwks.json").rstrip("/")
+    if claims.get("iss") != issuer or not claims.get("sub"):
+        raise ValueError("Not a Clerk session token.")
+    return claims
+
+
+def _lookup_with_clerk(sub: str) -> dict:
+    secret = get_settings().clerk_secret_key.strip()
+    if not secret:
+        raise ValueError("Clerk sign-in is not set up on this server.")
+    answer = httpx.get(f"https://api.clerk.com/v1/users/{sub}", headers={"Authorization": f"Bearer {secret}"}, timeout=10)
+    answer.raise_for_status()
+    data = answer.json()
+    addresses = data.get("email_addresses") or []
+    primary = next((a for a in addresses if a.get("id") == data.get("primary_email_address_id")), addresses[0] if addresses else None)
+    if primary is None or not primary.get("email_address"):
+        raise ValueError("That Clerk account has no email address.")
+    name = " ".join(part for part in (data.get("first_name"), data.get("last_name")) if part).strip()
+    email = primary["email_address"].strip().lower()
+    return {
+        "email": email,
+        "name": (name or data.get("username") or email.split("@")[0])[:120],
+        "email_verified": (primary.get("verification") or {}).get("status") == "verified",
+    }
+
+
+def get_clerk_verifier() -> ClerkVerifier:
+    return _verify_with_clerk
+
+
+def get_clerk_user_lookup() -> ClerkUserLookup:
+    return _lookup_with_clerk
+
+
 class Signup(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=200)
@@ -69,6 +123,11 @@ class GoogleIn(BaseModel):
     terms_accepted: bool = False
 
 
+class ClerkIn(BaseModel):
+    token: str
+    terms_accepted: bool = False
+
+
 class RefreshIn(BaseModel):
     refresh_token: str
 
@@ -80,6 +139,7 @@ class LogoutIn(BaseModel):
 class ReauthIn(BaseModel):
     password: str | None = None
     id_token: str | None = None
+    clerk_token: str | None = None
 
 
 def session_out(db: Session, user: User) -> dict:
@@ -231,6 +291,41 @@ def google(body: GoogleIn, db: Session = Depends(get_db), verify: GoogleVerifier
     return session_out(db, user)
 
 
+@router.post("/clerk")
+def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVerifier = Depends(get_clerk_verifier), lookup: ClerkUserLookup = Depends(get_clerk_user_lookup)):
+    """Exchanges a Clerk session token for a Paisa session. Clerk proved who this is; the account is found or made here."""
+    try:
+        claims = verify(body.token)
+    except Exception as error:
+        raise HTTPException(401, "Clerk sign-in did not work. Try again.") from error
+    sub = str(claims["sub"])
+    user = db.query(User).filter(User.clerk_id == sub).first()
+    if user is None:
+        try:
+            profile = lookup(sub)
+        except Exception as error:
+            raise HTTPException(401, "Clerk sign-in did not work. Try again.") from error
+        email = (profile.get("email") or "").strip().lower() or None
+        verified = bool(email) and bool(profile.get("email_verified"))
+        existing = db.query(User).filter(User.email == email).first() if email else None
+        if existing is not None:
+            if existing.clerk_id is not None or not verified:
+                raise HTTPException(401, "That email already has a Paisa account. Sign in with its email and password, or link Clerk from there.")
+            # The same person who first signed up another way: both ways in now lead to one account.
+            existing.clerk_id = sub
+            existing.email_verified = True
+            user = existing
+        else:
+            rate_hit(db, "all", "signup", get_settings().signups_per_hour, 3600)
+            accepted = datetime.now(timezone.utc) if body.terms_accepted else None
+            user = User(email=email, clerk_id=sub, display_name=(profile.get("name") or "Friend")[:120], provider="clerk", email_verified=verified, terms_accepted_at=accepted)
+            db.add(user)
+            db.flush()
+    if body.terms_accepted and user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(timezone.utc)
+    return session_out(db, user)
+
+
 @router.post("/refresh")
 def refresh(body: RefreshIn, db: Session = Depends(get_db)):
     row = find_refresh_token(db, body.refresh_token)
@@ -250,7 +345,7 @@ def logout(body: LogoutIn, db: Session = Depends(get_db)):
 
 
 @router.post("/reauth")
-def reauth(body: ReauthIn, user: User = Depends(current_user), verify: GoogleVerifier = Depends(get_google_verifier)):
+def reauth(body: ReauthIn, user: User = Depends(current_user), verify: GoogleVerifier = Depends(get_google_verifier), clerk_verify: ClerkVerifier = Depends(get_clerk_verifier)):
     # A refusal here is 400, never 401: the app reads 401 as "the access token ran out".
     if body.password is not None:
         if not password_matches(user.password_hash, body.password):
@@ -262,6 +357,13 @@ def reauth(body: ReauthIn, user: User = Depends(current_user), verify: GoogleVer
             raise HTTPException(400, "Google could not confirm it is you. Try again.") from error
         if not user.google_sub or str(claims.get("sub")) != user.google_sub:
             raise HTTPException(400, "That is a different Google account.")
+    elif body.clerk_token is not None:
+        try:
+            claims = clerk_verify(body.clerk_token)
+        except Exception as error:
+            raise HTTPException(400, "Clerk could not confirm it is you. Try again.") from error
+        if not user.clerk_id or str(claims.get("sub")) != user.clerk_id:
+            raise HTTPException(400, "That is a different Clerk account.")
     else:
         raise HTTPException(400, "Enter your password to continue.")
     return {"reauth_token": reauth_token(user.id)}

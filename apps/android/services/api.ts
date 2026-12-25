@@ -119,7 +119,7 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
 
 // ───────── the server's shapes (snake_case, amounts in minor units) ─────────
 
-interface WireUser { id: string; email: string | null; display_name: string; username: string | null; upi_vpa: string | null; provider: "email" | "google"; email_verified?: boolean; terms_accepted_at?: string | null }
+interface WireUser { id: string; email: string | null; display_name: string; username: string | null; upi_vpa: string | null; provider: "email" | "google" | "clerk"; email_verified?: boolean; terms_accepted_at?: string | null; clerk_id?: string | null }
 interface WireFriend { user_id: string; display_name: string; username: string | null; upi_vpa: string | null }
 /** GET /users/lookup and friend requests: no `upi_vpa`. If a server sends one anyway it is dropped here. */
 interface WireLookupUser { user_id: string; display_name: string; username: string | null }
@@ -131,7 +131,7 @@ interface WireDraft {
 }
 interface WireSession { access_token: string; refresh_token?: string | null; user: WireUser }
 
-const user = (w: WireUser): ApiUser => ({ id: w.id, email: w.email, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa, provider: w.provider, emailVerified: w.email_verified, termsAcceptedAt: w.terms_accepted_at ?? null });
+const user = (w: WireUser): ApiUser => ({ id: w.id, email: w.email, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa, provider: w.provider, emailVerified: w.email_verified, termsAcceptedAt: w.terms_accepted_at ?? null, clerkId: w.clerk_id ?? null });
 const friend = (w: WireFriend): FriendAccount => ({ userId: w.user_id, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa });
 const lookup = (w: WireLookupUser): LookupUser => ({ userId: w.user_id, displayName: w.display_name, username: w.username });
 const session = (w: WireSession): Session => ({ token: w.access_token, refreshToken: w.refresh_token ?? null, user: user(w.user) });
@@ -155,11 +155,14 @@ const realApi: Api = {
   signUpWithEmail: async (input) => session(await request("POST", "/api/v1/auth/signup", { credentials: true, body: { email: input.email, password: input.password, display_name: input.displayName, terms_accepted: input.termsAccepted === true } })),
   signInWithEmail: async (input) => session(await request("POST", "/api/v1/auth/login", { credentials: true, body: input })),
   signInWithGoogle: async (input) => session(await request("POST", "/api/v1/auth/google", { credentials: true, body: { id_token: input.idToken, terms_accepted: input.termsAccepted === true } })),
+  signInWithClerk: async (input) => session(await request("POST", "/api/v1/auth/clerk", { credentials: true, body: { token: input.token, terms_accepted: input.termsAccepted === true } })),
   // The refresh token goes along so the server can end it too.
   signOut: () => request("POST", "/api/v1/auth/logout", { credentials: true, body: { refresh_token: refreshToken } }),
   refreshTokens: refreshOnServer,
   reauthenticate: async (input) =>
-    (await request<{ reauth_token: string }>("POST", "/api/v1/auth/reauth", { body: "password" in input ? { password: input.password } : { id_token: input.googleIdToken } })).reauth_token,
+    (await request<{ reauth_token: string }>("POST", "/api/v1/auth/reauth", {
+      body: "password" in input ? { password: input.password } : "clerkToken" in input ? { clerk_token: input.clerkToken } : { id_token: input.googleIdToken },
+    })).reauth_token,
 
   requestPasswordReset: (email) => request("POST", "/api/v1/auth/password-reset", { credentials: true, body: { email: email.trim() } }),
   requestEmailVerification: () => request("POST", "/api/v1/auth/verify-email"),

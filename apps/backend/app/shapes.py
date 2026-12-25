@@ -10,7 +10,7 @@ def user_out(user: User) -> dict:
         accepted = accepted.replace(tzinfo=timezone.utc)
     return {
         "id": user.id, "email": user.email, "display_name": user.display_name, "username": user.username,
-        "upi_vpa": user.upi_vpa, "provider": user.provider, "email_verified": user.email_verified,
+        "upi_vpa": user.upi_vpa, "provider": user.provider, "email_verified": user.email_verified, "clerk_id": user.clerk_id,
         "terms_accepted_at": accepted.isoformat() if accepted else None,
     }
 

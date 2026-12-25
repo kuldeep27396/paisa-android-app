@@ -17,6 +17,7 @@ import { PreviewTextSelection } from "../components/preview-text-selection";
 import { SimulatorGuard } from "../components/simulator-guard";
 import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
+import { ClerkGate } from "../components/paisa/ClerkSignIn";
 import { LockGate } from "../components/paisa/LockGate";
 import { Reminders } from "../components/paisa/Reminders";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
@@ -156,6 +157,7 @@ export default function RootLayout() {
   if (!entranceReady || !hydrated || (!fontsLoaded && !fontsFailed)) return null;
 
   return (
+    <ClerkGate>
     // Native gesture components need this root, and Expo Router does not provide it.
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -219,6 +221,7 @@ export default function RootLayout() {
         </PreviewErrorReporter>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+    </ClerkGate>
   );
 }
 

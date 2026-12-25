@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SegmentedControl, Toggle } from "@/components/native";
+import { ClerkEmailCode, ClerkGoogleButton } from "@/components/paisa/ClerkSignIn";
 import { GoogleButton } from "@/components/paisa/GoogleButton";
 import { Field } from "@/components/paisa/kit";
 import { DemoNote, OfflineBanner } from "@/components/paisa/remote";
@@ -18,7 +19,7 @@ import { currentBookOwner, GUEST_OWNER, hasCurrentBookRecords, storedBookExists,
 import { startSession, type BookMode } from "@/lib/session";
 import { refreshFromServer, runSync } from "@/lib/sync";
 import { api, messageOf, type Session } from "@/services/api";
-import { isValidEmail, MIN_PASSWORD } from "@/services/config";
+import { clerkConfigured, isValidEmail, MIN_PASSWORD } from "@/services/config";
 
 type Mode = "in" | "up";
 const MODES: { label: string; value: Mode }[] = [
@@ -94,6 +95,19 @@ export default function SignIn() {
     }
   };
 
+  /** A Clerk session token (email code or Google through Clerk) exchanged for a Paisa session. */
+  const withClerkToken = async (token: string) => {
+    setError(null);
+    setBusy("google");
+    try {
+      await finish(await api.signInWithClerk({ token, termsAccepted: agreed }));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const withGoogle = async () => {
     setError(null);
     if (mode === "up" && !agreed) return setError("Accept the Terms and Privacy Policy to create an account");
@@ -158,8 +172,14 @@ export default function SignIn() {
           ) : (
             <>
           <DemoNote>Demo mode: no server is connected yet. Any email and password will work, and nothing leaves this phone.</DemoNote>
-          <GoogleButton onPress={withGoogle} busy={busy === "google"} disabled={!googleSignInReady || busy === "email"} />
-          {!googleSignInReady ? <Text className="text-[13px] leading-[18px] text-muted-foreground">Google sign-in is not switched on in this version of the app yet. Use your email instead.</Text> : null}
+          {clerkConfigured ? (
+            <ClerkGoogleButton agreed={agreed} modeUp={mode === "up"} disabled={busy === "email"} onToken={(token) => void withClerkToken(token)} onError={setError} />
+          ) : (
+            <>
+              <GoogleButton onPress={withGoogle} busy={busy === "google"} disabled={!googleSignInReady || busy === "email"} />
+              {!googleSignInReady ? <Text className="text-[13px] leading-[18px] text-muted-foreground">Google sign-in is not switched on in this version of the app yet. Use your email instead.</Text> : null}
+            </>
+          )}
           <SegmentedControl options={MODES} value={mode} onChange={(value) => { setMode(value); setError(null); setNotice(null); }} />
           {mode === "up" ? (
             <Field label="Your name">
@@ -204,6 +224,9 @@ export default function SignIn() {
             <Button variant="ghost" onPress={forgot} disabled={busy !== null} className="min-h-[44px]">
               {busy === "reset" ? "One moment…" : "Forgot password?"}
             </Button>
+          ) : null}
+          {clerkConfigured ? (
+            <ClerkEmailCode email={email} agreed={agreed} modeUp={mode === "up"} disabled={busy !== null} onToken={(token) => void withClerkToken(token)} onError={setError} />
           ) : null}
           {notice ? (
             <Text accessibilityRole="alert" className="text-[15px] leading-[20px] text-foreground">

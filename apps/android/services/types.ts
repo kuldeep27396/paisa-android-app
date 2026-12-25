@@ -23,11 +23,13 @@ export interface ApiUser {
   displayName: string;
   username: string | null;
   upiVpa: string | null;
-  provider: "email" | "google";
+  provider: "email" | "google" | "clerk";
   /** True once the address was confirmed with an emailed link. Absent on servers older than v4 of the contract. */
   emailVerified?: boolean;
   /** When the person accepted the terms. Absent or null until they have; sync is refused until then. */
   termsAcceptedAt?: string | null;
+  /** The Clerk user id when this account signs in through Clerk. Used to confirm a deletion. */
+  clerkId?: string | null;
 }
 
 export type ReportKind = "user" | "expense" | "settlement" | "group";
@@ -139,13 +141,15 @@ export interface ProfilePatch {
   upiVpa?: string | null;
 }
 
-export type Reauth = { password: string } | { googleIdToken: string };
+export type Reauth = { password: string } | { googleIdToken: string } | { clerkToken: string };
 
 /** Everything the app asks of the server. The real client and the stand-in both implement it. */
 export interface Api {
   signUpWithEmail(input: { email: string; password: string; displayName: string; termsAccepted?: boolean }): Promise<Session>;
   signInWithEmail(input: { email: string; password: string }): Promise<Session>;
   signInWithGoogle(input: { idToken: string; termsAccepted?: boolean }): Promise<Session>;
+  /** Exchanges a Clerk session token for a Paisa session. Clerk proved who this is (password, Google, or email code). */
+  signInWithClerk(input: { token: string; termsAccepted?: boolean }): Promise<Session>;
   signOut(): Promise<void>;
   /** Exchanges the refresh token for new tokens. Null when the server no longer accepts it. The API layer calls this itself. */
   refreshTokens(refreshToken: string): Promise<Tokens | null>;
