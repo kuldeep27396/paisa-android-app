@@ -1,4 +1,5 @@
 import type { Db } from '../db';
+import { isValidAmountMinor, isValidShareMinor } from '../domain/money';
 import type { BillItem, Category, ExpenseShare, ExpenseSource, ExpenseWithShares, Group, Person, Settlement, SettlementStatus, SplitType } from '../domain/types';
 import { nextColor } from '../services';
 import { isValidIsoDate } from '../utils/date';
@@ -82,7 +83,6 @@ export interface MergeResult {
 const SPLITS: Record<string, SplitType> = { equal: 'equal', exact: 'exact', percentage: 'percent', percent: 'percent', shares: 'shares' };
 const SOURCES: readonly ExpenseSource[] = ['manual', 'voice', 'receipt', 'chat', 'import', 'recurring'];
 const STATUSES: Record<string, SettlementStatus> = { PENDING_CONFIRMATION: 'pending', NOT_RECEIVED: 'rejected', CONFIRMED: 'confirmed' };
-const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
 
 /**
  * Writes a page from the server into the book.
@@ -194,8 +194,8 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     const owed = (pulled.shares ?? []).map((share) => ({ personId: local(share.member_id), owedPaise: share.owed_minor, splitValue: share.split_value ?? 0 }));
     const splitType = SPLITS[pulled.split_method];
     const sound =
-      !!groupId && next.groups.some((g) => g.id === groupId) && whole(pulled.amount_minor) && pulled.amount_minor > 0 && isValidIsoDate(pulled.date) && !!splitType &&
-      members.has(payerId) && owed.length > 0 && owed.every((share) => members.has(share.personId) && whole(share.owedPaise) && share.owedPaise >= 0) &&
+      !!groupId && next.groups.some((g) => g.id === groupId) && isValidAmountMinor(pulled.amount_minor) && isValidIsoDate(pulled.date) && !!splitType &&
+      members.has(payerId) && owed.length > 0 && owed.every((share) => members.has(share.personId) && isValidShareMinor(share.owedPaise)) &&
       owed.reduce((sum, share) => sum + share.owedPaise, 0) === pulled.amount_minor;
     if (!sound || !groupId || !splitType) {
       refused++;
@@ -222,7 +222,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     }
     let items: BillItem[] | null = existing?.items ?? null;
     if (pulled.items !== undefined) {
-      const lines = (pulled.items ?? []).filter((item) => whole(item.amount_minor) && item.amount_minor > 0 && typeof item.name === 'string');
+      const lines = (pulled.items ?? []).filter((item) => isValidAmountMinor(item.amount_minor) && typeof item.name === 'string');
       items = lines.length
         ? lines.map((item, index) => ({ id: existing?.items?.[index]?.id ?? `${pulled.id}-item-${index}`, name: item.name, amountPaise: item.amount_minor, personIds: (item.member_ids ?? []).map(local).filter((personId) => members.has(personId)) }))
         : null;
@@ -257,7 +257,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     const fromId = local(pulled.from_id);
     const toId = local(pulled.to_id);
     const status = STATUSES[pulled.status];
-    if (!status || !members.has(fromId) || !members.has(toId) || fromId === toId || !whole(pulled.amount_minor) || pulled.amount_minor <= 0 || !isValidIsoDate(pulled.date)) {
+    if (!status || !members.has(fromId) || !members.has(toId) || fromId === toId || !isValidAmountMinor(pulled.amount_minor) || !isValidIsoDate(pulled.date)) {
       refused++;
       continue;
     }

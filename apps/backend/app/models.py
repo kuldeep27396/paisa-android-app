@@ -10,7 +10,7 @@ shared records store a *canonical* key for each person instead:
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -104,7 +104,7 @@ class Expense(Base):
     # Null for a personal expense, which only its owner sees.
     group_id: Mapped[str | None] = mapped_column(String(64), index=True)
     title: Mapped[str] = mapped_column(String(300))
-    amount_minor: Mapped[int] = mapped_column(Integer)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     payer: Mapped[str] = mapped_column(String(80))
     split_method: Mapped[str] = mapped_column(String(16))
@@ -128,7 +128,7 @@ class Settlement(Base):
     group_id: Mapped[str] = mapped_column(String(64), index=True)
     from_canon: Mapped[str] = mapped_column(String(80))
     to_canon: Mapped[str] = mapped_column(String(80), index=True)
-    amount_minor: Mapped[int] = mapped_column(Integer)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     status: Mapped[str] = mapped_column(String(24))
     utr: Mapped[str | None] = mapped_column(String(32))

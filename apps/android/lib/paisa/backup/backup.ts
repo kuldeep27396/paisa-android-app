@@ -3,6 +3,7 @@ import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { emptyDb, type Db } from '../db';
+import { isValidAmountMinor } from '../domain/money';
 import { fromBase64, toBase64, utf8Decode, utf8Encode } from './bytes';
 
 export const KDF_ITERATIONS = 150_000;
@@ -74,7 +75,7 @@ export async function writeBackup(
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isPaise = (value: unknown): boolean => typeof value === 'number' && Number.isInteger(value) && value > 0;
+const isPaise = (value: unknown): boolean => isValidAmountMinor(value);
 const TABLES = ['people', 'accounts', 'categories', 'groups', 'members', 'expenses', 'settlements', 'budgets'] as const;
 
 /** Checks the shape closely enough that a restored book cannot break the money rules. */

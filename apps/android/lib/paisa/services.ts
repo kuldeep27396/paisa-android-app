@@ -1,5 +1,5 @@
 import { computeFriendTotals, computeGroupBalances, simplifyDebts, type GroupBalances } from './domain/ledger';
-import { CURRENCIES, INR, formatPaise, type CurrencyFormat } from './domain/money';
+import { CURRENCIES, INR, formatPaise, isValidAmountMinor, type CurrencyFormat } from './domain/money';
 import { computeShares } from './domain/splits';
 import type {
   Account, AccountType, Category, Debt, ExpenseShare, ExpenseWithShares, Group, NewExpenseInput,
@@ -230,7 +230,7 @@ export function removeMember(db: Db, groupId: string, personId: string): Db {
 // ───────── expenses ─────────
 
 function buildShares(db: Db, groupId: string, expenseId: string, input: UpdateExpenseInput): ExpenseShare[] {
-  if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new RuleError('Enter an amount more than zero');
+  if (!isValidAmountMinor(input.amountPaise)) throw new RuleError('Enter an amount more than zero and within the limit');
   if (!input.description.trim()) throw new RuleError('Say what this was for');
   if (!isValidIsoDate(input.date)) throw new RuleError('Pick a valid date');
   const memberIds = new Set(groupMembers(db, groupId).map((person) => person.id));
@@ -288,7 +288,7 @@ export const restoreExpense = (db: Db, id: string): Db =>
 
 export function createSettlement(db: Db, input: NewSettlementInput): { db: Db; settlement: Settlement } {
   if (input.fromPersonId === input.toPersonId) throw new RuleError('Pick two different people');
-  if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new RuleError('Enter an amount more than zero');
+  if (!isValidAmountMinor(input.amountPaise)) throw new RuleError('Enter an amount more than zero and within the limit');
   if (!isValidIsoDate(input.date)) throw new RuleError('Pick a valid date');
   const memberIds = new Set(groupMembers(db, input.groupId).map((person) => person.id));
   if (!memberIds.has(input.fromPersonId) || !memberIds.has(input.toPersonId)) throw new RuleError('Both people have to be in this group');

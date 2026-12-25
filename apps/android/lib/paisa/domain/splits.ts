@@ -1,4 +1,4 @@
-import { formatPaise } from './money';
+import { MAX_PAISE, formatPaise, isValidAmountMinor, isValidShareMinor } from './money';
 import type { SplitInput, SplitType } from './types';
 
 export type SplitErrorCode =
@@ -22,8 +22,8 @@ export const PERCENT_TOLERANCE = 0.05;
  * largest fractional parts (tie -> larger weight -> earlier index). The result sums to `total`.
  */
 export function allocateByWeights(totalPaise: number, weights: number[]): number[] {
-  if (!Number.isInteger(totalPaise) || totalPaise < 0) {
-    throw new SplitError('INVALID_TOTAL', 'Amount must be a non-negative number of paise');
+  if (!Number.isSafeInteger(totalPaise) || totalPaise < 0 || totalPaise > MAX_PAISE) {
+    throw new SplitError('INVALID_TOTAL', 'Amount must be a non-negative number of paise within the limit');
   }
   const sum = weights.reduce((a, b) => a + b, 0);
   if (sum <= 0) throw new SplitError('NO_PARTICIPANTS', 'Select at least one participant');
@@ -53,8 +53,8 @@ function sumValues(values: number[]): number {
  * Throws `SplitError` when the split is invalid.
  */
 export function computeShares(totalPaise: number, split: SplitInput): Record<string, number> {
-  if (!Number.isInteger(totalPaise) || totalPaise <= 0) {
-    throw new SplitError('INVALID_TOTAL', 'Amount must be greater than zero');
+  if (!isValidAmountMinor(totalPaise)) {
+    throw new SplitError('INVALID_TOTAL', 'Amount must be greater than zero and within the limit');
   }
   const ids = Object.keys(split.values);
   if (ids.length === 0) throw new SplitError('NO_PARTICIPANTS', 'Select at least one participant');
@@ -67,11 +67,11 @@ export function computeShares(totalPaise: number, split: SplitInput): Record<str
   const result: Record<string, number> = {};
 
   if (split.type === 'exact') {
-    if (values.some((v) => !Number.isInteger(v) || v < 0)) {
+    if (values.some((v) => !isValidShareMinor(v))) {
       throw new SplitError('INVALID_VALUE', 'Exact amounts must be whole paise and not negative');
     }
     const total = sumValues(values);
-    if (total !== totalPaise) {
+    if (!Number.isSafeInteger(total) || total !== totalPaise) {
       throw new SplitError(
         'EXACT_SUM_MISMATCH',
         `Amounts add up to ${formatPaise(total)} but the total is ${formatPaise(totalPaise)}`,

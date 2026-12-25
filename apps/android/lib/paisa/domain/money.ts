@@ -24,8 +24,16 @@ export const CURRENCIES: readonly CurrencyFormat[] = [
   { code: 'CAD', symbol: 'C$', grouping: 'western' },
 ];
 
-/** ₹100,000 crore. Far below 2^53, so every amount stays an exact integer. */
+/** ₹10,000 crore (10^13 paise). Far below 2^53, so every amount stays an exact integer. */
 export const MAX_PAISE = 10_000_000_000_000;
+
+/** Strict positive safe-integer check within the shared phone/server minor-unit cap. */
+export const isValidAmountMinor = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_PAISE;
+
+/** Strict non-negative safe-integer check for individual split shares. */
+export const isValidShareMinor = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_PAISE;
 
 /** Parse user text ("250", "2,500.50", "₹1,999", ".5") into integer paise. */
 export function parseToPaise(input: string): number {

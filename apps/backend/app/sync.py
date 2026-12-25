@@ -21,6 +21,8 @@ SOURCES = {"manual", "voice", "receipt", "chat", "import", "recurring"}
 STATUSES = {"PENDING_CONFIRMATION", "CONFIRMED", "NOT_RECEIVED"}
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DELETED_USER = "Deleted user"
+# Matches MAX_PAISE in apps/android/lib/paisa/domain/money.ts (₹10,000 crore, well inside BIGINT and JS safe integers).
+MAX_AMOUNT_MINOR = 10_000_000_000_000
 
 
 def now_iso() -> str:
@@ -47,7 +49,7 @@ def is_day(value: object) -> bool:
 
 
 def is_amount(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_AMOUNT_MINOR
 
 
 def connected_users(db: Session, user_id: str) -> set[str]:
@@ -301,7 +303,7 @@ def push_expense(db: Session, user: User, expense_id: str, body: dict) -> dict:
         _reachable_group(db, user, group_id)
     amount = body.get("amount_minor")
     if not is_amount(amount) or amount <= 0:
-        raise refuse("The amount must be a whole number of paise above zero.")
+        raise refuse("The amount must be a whole number of paise above zero and within the limit.")
     if not is_day(body.get("date")):
         raise refuse("The date was not a valid day.")
     method = "percentage" if body.get("split_method") == "percent" else body.get("split_method")
@@ -324,7 +326,7 @@ def push_expense(db: Session, user: User, expense_id: str, body: dict) -> dict:
     if isinstance(body.get("items"), list) and body["items"]:
         items = []
         for item in body["items"]:
-            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not is_amount(item.get("amount_minor")) or not isinstance(item.get("member_ids"), list):
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not is_amount(item.get("amount_minor")) or item["amount_minor"] <= 0 or not isinstance(item.get("member_ids"), list):
                 raise refuse("One of the bill's lines was not understood.")
             items.append({"name": item["name"][:200], "amount_minor": item["amount_minor"], "members": [book.canon_of(pid) for pid in item["member_ids"]]})
     title = body.get("title")
@@ -368,7 +370,7 @@ def push_settlement(db: Session, user: User, settlement_id: str, body: dict) -> 
         raise refuse("That group could not be found.", 404)
     amount = body.get("amount_minor")
     if not is_amount(amount) or amount <= 0:
-        raise refuse("The amount must be a whole number of paise above zero.")
+        raise refuse("The amount must be a whole number of paise above zero and within the limit.")
     if not is_day(body.get("date")):
         raise refuse("The date was not a valid day.")
     status = body.get("status")
