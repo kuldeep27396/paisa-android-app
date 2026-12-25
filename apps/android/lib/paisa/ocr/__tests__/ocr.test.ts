@@ -177,4 +177,18 @@ describe('refineReceiptOcr', () => {
     const result = await refineReceiptOcr(async () => { throw new Error('boom'); }, 'raw', rules, categories);
     expect(result).toEqual(rules);
   });
+
+  test('Task 6 edge cases: dates, colons, net payable ranking, inclusive GST, merchant category, UTR context, AI year range', () => {
+    expect(parseReceiptOcrText('Date: 25.12.2026').amountPaise).toBeNull();
+    expect(parseReceiptOcrText('Tea 50.00\nGrand Total:120').amountPaise).toBe(12000);
+    expect(parseReceiptOcrText('Bill Amount 1200\nDiscount 200\nNet Payable 1000').amountPaise).toBe(100000);
+    expect(parseReceiptOcrText('Total (Including GST) ₹420.00').amountPaise).toBe(42000);
+    expect(parseReceiptOcrText('Starbucks\nCoffee with milk 340.00\nTotal 340.00').categoryHint).toBe('Food & Drink');
+    expect(parseUpiOcrText('Account number 123456789012').utr).toBeNull();
+    expect(parseUpiOcrText('Amount ₹800 UPI Ref 412345678901')).toEqual({
+      amountPaise: 80000,
+      utr: '412345678901',
+    });
+    expect(readReceiptAiFields('{"date":"1999-01-01"}', []).date).toBeNull();
+  });
 });

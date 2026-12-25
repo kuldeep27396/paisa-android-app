@@ -56,10 +56,20 @@ function toSafePaise(raw: string): number | null {
   }
 }
 
+const DATE_SPAN = /(?<!\d)(?:\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})(?!\d)/g;
+const ID_SPAN = /\b(?:gstin|fssai|cin|pan|tin|inv(?:oice)?\s*no\.?|bill\s*no\.?|order\s*no\.?|phone|ph\.?|tel\.?|mob(?:ile)?|a\/c|account\s*(?:no\.?|number)?|utr|rrn|ref(?:erence)?\s*(?:no\.?|id|number)?)\s*[:#\-]?\s*[A-Z0-9\-\/]+/gi;
+
+/** Removes date and identifier spans from a line while preserving amounts printed on the same line. */
+function stripNonAmountSpans(line: string, utr?: string | null): string {
+  let cleaned = line.replace(DATE_SPAN, ' ').replace(ID_SPAN, ' ');
+  if (utr) cleaned = cleaned.replace(new RegExp(utr.split('').join('[\\s\\-]?'), 'g'), ' ');
+  cleaned = cleaned.replace(/\+91[\s\-]?[6-9]\d{9}/g, ' ').replace(/\b[6-9]\d{9}\b/g, ' ');
+  cleaned = cleaned.replace(/\b(?:x{2,}|\*{2,})\s*\d{2,4}\b/gi, ' ');
+  return cleaned;
+}
+
 const UTR_LABEL = /(?:utr|rrn|upi\s*(?:ref(?:erence)?|txn|transaction)?(?:\s*(?:id|no\.?|number))?|ref(?:erence)?\s*(?:no\.?|id|number)|txn\s*(?:id|no\.?)|transaction\s*(?:id|no\.?))/i;
 const UTR_DIGITS_TOKEN = /([0-9OoIl|SsBb][0-9OoIl|SsBb ]{10,16}[0-9OoIl|SsBb])/;
-const STANDALONE_12 = /(?<!\d)(\d{12})(?!\d)/g;
-const GROUPED_12 = /(?<!\d)(\d{4}[ \t\-]\d{4}[ \t\-]\d{4})(?!\d)/g;
 
 const CURRENCY_AMOUNT = /(?:₹|Rs\.?|Re\.?|INR)\s*([0-9][0-9, ]*(?:\s*[.,]\s*[0-9]{1,2})?)(?:\/-)?/gi;
 const SLASH_AMOUNT = /(?<!\d)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*\/-/g;
@@ -72,19 +82,16 @@ function extractUtrFromWindow(windowText: string): string | null {
   return digits.length === 12 ? digits : null;
 }
 
-function isPhoneOrMaskLine(line: string): boolean {
-  return /(?:\+91|\b[6-9]\d{9}\b|x{2,}\s*\d{2,4}|\*{2,}\s*\d{2,4}|\ba\/c\b|card\s*(?:no\.?|num|ending|xx|\*\*)|account\s*(?:no\.?|num|ending|xx|\*\*))/i.test(line);
-}
-
 /**
  * Extracts a 12-digit UPI reference (UTR/RRN) and rupee amount from OCR text of a
  * GPay / PhonePe / Paytm / BHIM / CRED / bank payment confirmation screenshot.
+ * Requires explicit reference context for a UTR so bank account numbers are never captured.
  */
 export function parseUpiOcrText(text: string): UpiOcrReading {
   if (!text.trim()) return { amountPaise: null, utr: null };
   const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
 
-  // 1. Prefer a 12-digit number right next to (or on the line after) a UTR/UPI/RRN/Ref label.
+  // 1. Require a UTR/UPI/RRN/Ref/Txn label on the same or previous line.
   let utr: string | null = null;
   for (let i = 0; i < lines.length; i++) {
     const labelMatch = lines[i].match(UTR_LABEL);
@@ -94,28 +101,9 @@ export function parseUpiOcrText(text: string): UpiOcrReading {
     if (utr) break;
   }
 
-  // 2. Fallback: grouped 4-4-4 digits or standalone 12-digit sequence (never a longer number).
-  if (!utr) {
-    const compact = lines.join('\n');
-    for (const match of compact.matchAll(GROUPED_12)) {
-      const digits = match[1].replace(/\D/g, '');
-      if (digits.length === 12) {
-        utr = digits;
-        break;
-      }
-    }
-  }
-  if (!utr) {
-    const compact = lines.join('\n');
-    for (const match of compact.matchAll(STANDALONE_12)) {
-      utr = match[1];
-      break;
-    }
-  }
-
-  // 3. Extract amount, ignoring phone numbers, masked accounts, and UTR lines.
+  // 2. Strip date/ID/UTR/phone/mask spans from each line rather than dropping the whole line.
   let amountPaise: number | null = null;
-  const amountLines = lines.filter((line) => !isPhoneOrMaskLine(line) && (!utr || !line.includes(utr)));
+  const amountLines = lines.map((line) => stripNonAmountSpans(line, utr).trim()).filter(Boolean);
 
   for (const line of amountLines) {
     for (const match of line.matchAll(CURRENCY_AMOUNT)) {
@@ -174,8 +162,9 @@ export function parseUpiOcrText(text: string): UpiOcrReading {
   return { amountPaise, utr };
 }
 
-const STRONG_TOTAL_LABEL = /\b(?:grand\s*total|net\s*(?:payable|amount|total)|amount\s*(?:payable|due|paid)|bill\s*(?:total|amount)|final\s*(?:total|amount)|total\s*(?:payable|due|amount|bill|\(?\s*incl\.?(?:\s*of)?\s*(?:all\s*)?(?:tax|gst|taxes)\s*\)?)|to\s*pay)\b/i;
-const WEAK_TOTAL_LABEL = /\b(?:total|payable|amount\s*paid)\b/i;
+const TIER1_TOTAL_LABEL = /\b(?:grand\s*total|net\s*(?:payable|amount|total)|amount\s*(?:payable|due|paid)|final\s*total|total\s*(?:payable|due|\(?\s*(?:incl\.?|including)(?:\s*of)?\s*(?:all\s*)?(?:tax|gst|taxes)\s*\)?)|to\s*pay)\b/i;
+const TIER2_TOTAL_LABEL = /\b(?:bill\s*(?:total|amount)|final\s*amount|total\s*(?:amount|bill))\b/i;
+const WEAK_TOTAL_LABEL = /\b(?:total|payable)\b/i;
 const EXCLUDED_TOTAL_LINE = /\b(?:sub\s*-?\s*total|subtotal|cgst|sgst|igst|ugst|taxable|vat|cess|discount|disc\.?|round\s*-?\s*off|change|tendered|cash\s*rec(?:eived|d)?|balance|you\s*saved|savings|total\s*(?:qty|quantity|items?|discount|tax|gst|savings|units?|mrp)|gst\s*(?:@|amount|total|%|extra)?|mrp\s*total|loyalty|points|card\s*no|ref|utr|invoice\s*no|bill\s*no|order\s*no)\b/i;
 const TOTAL_EXCLUDED_EVEN_IF_STRONG = /\b(?:sub\s*-?\s*total|subtotal|total\s*(?:qty|quantity|items?|discount|tax|gst|savings|units?|mrp)|mrp\s*total|cgst|sgst|igst|ugst|round\s*-?\s*off|cash\s*rec(?:eived|d)?|tendered|change\s*due|you\s*saved|savings)\b/i;
 
@@ -186,9 +175,10 @@ function isExcludedTotal(line: string, isStrong: boolean): boolean {
 }
 
 function extractAmountFromLine(line: string): number | null {
+  const sanitized = stripNonAmountSpans(line);
   for (const regex of [CURRENCY_AMOUNT, SLASH_AMOUNT, DECIMAL_AMOUNT]) {
     regex.lastIndex = 0;
-    const matches = [...line.matchAll(regex)];
+    const matches = [...sanitized.matchAll(regex)];
     if (matches.length > 0) {
       // On receipt total lines, the rightmost amount is almost always the value.
       for (let i = matches.length - 1; i >= 0; i--) {
@@ -197,50 +187,54 @@ function extractAmountFromLine(line: string): number | null {
       }
     }
   }
-  // Plain integer/decimal right at the end of a labeled total line (e.g. "Grand Total 420" or "420")
-  const trailing = line.match(/(?:^|\s)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*$/);
+  // Plain integer/decimal right at the end of a labeled total line (e.g. "Grand Total:120" or "420")
+  const trailing = sanitized.match(/(?:^|[\s:=])([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*$/);
   if (trailing) return toSafePaise(trailing[1]);
   return null;
 }
 
 function scoreAndExtractTotal(lines: string[]): number | null {
-  let strongBest: number | null = null;
+  let tier1: number | null = null;
+  let tier2: number | null = null;
   let weakBest: number | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const isStrong = STRONG_TOTAL_LABEL.test(line);
-    const isWeak = !isStrong && WEAK_TOTAL_LABEL.test(line);
-    if (!isStrong && !isWeak) continue;
-    if (isExcludedTotal(line, isStrong)) continue;
+    const isTier1 = TIER1_TOTAL_LABEL.test(line);
+    const isTier2 = !isTier1 && TIER2_TOTAL_LABEL.test(line);
+    const isWeak = !isTier1 && !isTier2 && WEAK_TOTAL_LABEL.test(line);
+    if (!isTier1 && !isTier2 && !isWeak) continue;
+    if (isExcludedTotal(line, isTier1 || isTier2)) continue;
 
     // Try the label line first (text after label), then the very next line (common on thermal receipts).
-    const labelRegex = isStrong ? STRONG_TOTAL_LABEL : WEAK_TOTAL_LABEL;
+    const labelRegex = isTier1 ? TIER1_TOTAL_LABEL : isTier2 ? TIER2_TOTAL_LABEL : WEAK_TOTAL_LABEL;
     const match = line.match(labelRegex);
     const afterLabel = match ? line.slice((match.index ?? 0) + match[0].length) : line;
     let amount = extractAmountFromLine(afterLabel);
     if (amount === null && i + 1 < lines.length && !isExcludedTotal(lines[i + 1], false)) {
-      // Only take the next line if it looks mostly like a standalone amount.
       if (/^(?:₹|Rs\.?|Re\.?|INR)?\s*[0-9][0-9, ]*(?:\s*[.,]\s*[0-9]{1,2})?(?:\/-)?$/i.test(lines[i + 1])) {
         amount = toSafePaise(lines[i + 1]);
       }
     }
     if (amount === null) continue;
 
-    if (isStrong) strongBest = strongBest === null ? amount : Math.max(strongBest, amount);
+    if (isTier1) tier1 = amount; // Prefer final net/grand total when printed after an earlier line.
+    else if (isTier2) tier2 = tier2 === null ? amount : Math.max(tier2, amount);
     else weakBest = weakBest === null ? amount : Math.max(weakBest, amount);
   }
 
-  if (strongBest !== null) return strongBest;
+  if (tier1 !== null) return tier1;
+  if (tier2 !== null) return tier2;
   if (weakBest !== null) return weakBest;
 
-  // Last-resort fallback: largest currency/decimal amount on a non-excluded line.
+  // Last-resort fallback: largest currency/decimal amount on a non-excluded line after stripping dates/IDs.
   let best: number | null = null;
   for (const line of lines) {
-    if (isExcludedTotal(line, false) || isPhoneOrMaskLine(line)) continue;
+    if (isExcludedTotal(line, false)) continue;
+    const sanitized = stripNonAmountSpans(line);
     for (const regex of [CURRENCY_AMOUNT, SLASH_AMOUNT, DECIMAL_AMOUNT]) {
       regex.lastIndex = 0;
-      for (const match of line.matchAll(regex)) {
+      for (const match of sanitized.matchAll(regex)) {
         const candidate = toSafePaise(match[1]);
         if (candidate !== null && (best === null || candidate > best)) best = candidate;
       }
@@ -249,7 +243,8 @@ function scoreAndExtractTotal(lines: string[]): number | null {
   return best;
 }
 
-function validReceiptDate(candidate: string): string | null {
+/** Validates an ISO receipt date (YYYY-MM-DD) within a realistic receipt year range (2015–2035). */
+export function validReceiptDate(candidate: string): string | null {
   if (!isValidIsoDate(candidate)) return null;
   const year = Number(candidate.slice(0, 4));
   return year >= 2015 && year <= 2035 ? candidate : null;
@@ -333,10 +328,12 @@ export function parseReceiptOcrText(text: string): ReceiptOcrReading {
   if (!text.trim()) return { title: null, amountPaise: null, date: null, categoryHint: null };
   const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
 
+  const title = extractReceiptTitle(lines);
   return {
-    title: extractReceiptTitle(lines),
+    title,
     amountPaise: scoreAndExtractTotal(lines),
     date: extractReceiptDate(text),
-    categoryHint: guessCategory(text),
+    // Prefer the merchant name for category so an item word (e.g. "milk" in a cafe coffee) does not override it.
+    categoryHint: (title ? guessCategory(title) : null) ?? guessCategory(text),
   };
 }

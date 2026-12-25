@@ -1,8 +1,7 @@
 import { plainName } from '@/lib/paisa/ai/extract';
 import type { Generate } from '@/lib/paisa/ai/guard';
-import { isValidIsoDate } from '@/lib/paisa/utils/date';
 import { capitalize } from '@/lib/paisa/utils/text';
-import type { ReceiptOcrReading } from './parse';
+import { validReceiptDate, type ReceiptOcrReading } from './parse';
 
 export interface ReceiptAiFields {
   title: string | null;
@@ -45,7 +44,7 @@ export function readReceiptAiFields(reply: string, categories: readonly string[]
   const rawTitle = typeof fields.title === 'string' ? plainName(fields.title).trim() : '';
   const rawCategory = typeof fields.category === 'string' ? plainName(fields.category) : '';
   const matchedCategory = rawCategory ? categories.find((cat) => plainName(cat) === rawCategory) ?? null : null;
-  const date = typeof fields.date === 'string' && isValidIsoDate(fields.date) ? fields.date : null;
+  const date = typeof fields.date === 'string' ? validReceiptDate(fields.date) : null;
   return {
     title: rawTitle ? capitalize(rawTitle) : null,
     category: matchedCategory,
