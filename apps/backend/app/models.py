@@ -293,3 +293,23 @@ class BackupCleanup(Base):
     last_error: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CardBillReview(Base):
+    """Private opt-in structured credit card statement summaries. Never shared with groups or card offers."""
+    __tablename__ = "card_bill_reviews"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    card_id: Mapped[str] = mapped_column(String(80))
+    period: Mapped[str] = mapped_column(String(7))
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    total_due_minor: Mapped[int | None] = mapped_column(BigInteger)
+    minimum_due_minor: Mapped[int | None] = mapped_column(BigInteger)
+    due_date: Mapped[str | None] = mapped_column(String(10))
+    fees_minor: Mapped[int | None] = mapped_column(BigInteger)
+    interest_minor: Mapped[int | None] = mapped_column(BigInteger)
+    reviewed_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    __table_args__ = (Index("ix_card_bill_reviews_owner_period", "owner_id", "period"),)

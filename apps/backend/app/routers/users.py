@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import DbSession, next_seq
-from ..models import DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Report, Settlement, User
+from ..models import CardBillReview, DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Report, Settlement, User
 from ..security import current_user, rate_hit, read_token
 from ..shapes import lookup_out, user_out
 from ..sync import DELETED_USER, Book, user_key, visible_groups
@@ -179,6 +179,7 @@ def delete_account(db: Session, user: User) -> None:
     db.query(RefreshToken).filter(RefreshToken.user_id == user.id).delete()
     db.query(IdempotentAnswer).filter(IdempotentAnswer.user_id == user.id).delete()
     queue_owner_backup_deletion(db, user.id, "account_deleted")
+    db.query(CardBillReview).filter(CardBillReview.owner_id == user.id).delete()
     db.delete(user)
 
 

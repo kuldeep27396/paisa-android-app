@@ -57,7 +57,16 @@ export async function writeBackup(
   db: Db,
   options: { exportedAt: string; passphrase?: string; randomBytes: (count: number) => Uint8Array; iterations?: number },
 ): Promise<string> {
-  const plain: PlainBackup = { app: 'paisa', kind: 'backup', backupVersion: 1, exportedAt: options.exportedAt, data: db };
+  // Exclude confirmed credit card bill reviews and their opt-in sync flag from file, Drive and Blob backups by default.
+  const { cardBillReviews: _omittedReviews, ...sanitizedDb } = db;
+  const { cardBillSyncEnabled: _omittedSyncFlag, ...sanitizedSettings } = sanitizedDb.settings;
+  const plain: PlainBackup = {
+    app: 'paisa',
+    kind: 'backup',
+    backupVersion: 1,
+    exportedAt: options.exportedAt,
+    data: { ...sanitizedDb, settings: sanitizedSettings },
+  };
   const text = JSON.stringify(plain);
   if (!options.passphrase) return text;
   const iterations = options.iterations ?? KDF_ITERATIONS;

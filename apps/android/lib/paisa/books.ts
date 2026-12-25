@@ -34,7 +34,8 @@ export function hasBookRecords(db: Db): boolean {
     db.recurring.length > 0 ||
     db.budgets.length > 0 ||
     db.groups.some((g) => !g.deletedAt && db.members.some((m) => m.groupId === g.id && m.personId !== db.settings.meId)) ||
-    db.people.some((p) => !p.isMe && !p.deletedAt)
+    db.people.some((p) => !p.isMe && !p.deletedAt) ||
+    (db.cardBillReviews ?? []).some((r) => !r.deletedAt)
   );
 }
 
@@ -94,12 +95,14 @@ export function swapBooks(guestDb: Db, accountDb: Db | null, owner: string): { g
 export function adoptRestoredBook(incoming: Db, current: Db, owner: string): Db {
   const restored = {
     ...incoming,
+    cardBillReviews: current.cardBillReviews,
     settings: {
       ...incoming.settings,
       appLock: current.settings.appLock,
       language: current.settings.language,
       wifiOnly: current.settings.wifiOnly,
       aiModelDisabled: current.settings.aiModelDisabled,
+      cardBillSyncEnabled: current.settings.cardBillSyncEnabled,
     },
   };
   return adoptBook(restored, owner);

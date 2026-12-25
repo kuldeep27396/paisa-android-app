@@ -280,6 +280,43 @@ const realApi: Api = {
   downloadBackup: (snapshotId) => request<string>("GET", `/api/v1/backups/${encodeURIComponent(snapshotId)}`, { text: true }),
   deleteBackup: (snapshotId) => request("DELETE", `/api/v1/backups/${encodeURIComponent(snapshotId)}`),
   deleteAllBackups: (confirm) => request("DELETE", `/api/v1/backups?confirm=${confirm ? "true" : "false"}`),
+
+  listCardBillReviews: async () => {
+    const res = await request<{ reviews?: { id: string; card_id: string; period: string; currency: string; total_due_minor: number | null; minimum_due_minor: number | null; due_date: string | null; fees_minor: number | null; interest_minor: number | null; reviewed_at: string; updated_at: string; deleted: boolean }[] }>("GET", "/api/v1/card-bill-reviews");
+    return (res.reviews ?? []).map((r) => ({
+      id: r.id,
+      cardId: r.card_id,
+      period: r.period,
+      currency: r.currency,
+      totalDueMinor: r.total_due_minor,
+      minimumDueMinor: r.minimum_due_minor,
+      dueDate: r.due_date,
+      feesMinor: r.fees_minor,
+      interestMinor: r.interest_minor,
+      reviewedAt: r.reviewed_at,
+      updatedAt: r.updated_at,
+      deletedAt: r.deleted ? r.updated_at : null,
+    }));
+  },
+  saveCardBillReview: async (review, expectedRevision) => {
+    const res = await request<{ revision: number }>("PUT", `/api/v1/card-bill-reviews/${encodeURIComponent(review.id)}`, {
+      body: {
+        card_id: review.cardId,
+        period: review.period,
+        currency: review.currency,
+        total_due_minor: review.totalDueMinor,
+        minimum_due_minor: review.minimumDueMinor,
+        due_date: review.dueDate,
+        fees_minor: review.feesMinor,
+        interest_minor: review.interestMinor,
+        reviewed_at: review.reviewedAt,
+        updated_at: review.updatedAt,
+        ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
+      },
+    });
+    return { revision: res.revision };
+  },
+  deleteCardBillReview: (id) => request("DELETE", `/api/v1/card-bill-reviews/${encodeURIComponent(id)}`),
 };
 
 /** The server, or its stand-in while `USE_MOCK_API` is on. */

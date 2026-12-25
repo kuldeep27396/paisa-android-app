@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -98,6 +99,11 @@ export default function Cards() {
       <View className="mx-margin flex-row items-start gap-item rounded-card border border-border bg-card px-inset py-item">
         <Icon name="lock" android="lock" size={20} />
         <Text className="flex-1 text-[15px] leading-[20px] text-foreground">Tick the cards you have. Paisa only needs to know which ones: it never asks for a card number, an expiry date or a PIN.</Text>
+      </View>
+      <View className="mx-margin mt-item">
+        <Button variant="tinted" className="min-h-[48px]" onPress={() => router.push("/card-bill")}>
+          Review a bill
+        </Button>
       </View>
       <SectionTitle>Your cards</SectionTitle>
     </View>

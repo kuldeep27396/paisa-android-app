@@ -1,3 +1,4 @@
+import type { CardBillReview } from './cards/bill';
 import type { CardOffer } from './cards/catalog';
 import type { SyncBook } from './sync/sync';
 import type {
@@ -36,6 +37,8 @@ export interface AppSettings {
   cardSuggestionsSent?: string[];
   /** Accounts this person has blocked on this phone, so their screen can offer to unblock. The server enforces the block. */
   blockedUserIds?: string[];
+  /** Opt-in private sync of confirmed structured card bill summaries. Off by default. */
+  cardBillSyncEnabled?: boolean;
 }
 
 export interface Membership {
@@ -59,6 +62,8 @@ export interface Db {
   budgets: Budget[];
   recurring: Recurring[];
   incomes: Income[];
+  /** Confirmed local credit card bill summaries; excluded from file/Drive/Blob backups by default. */
+  cardBillReviews?: CardBillReview[];
   settings: AppSettings;
   /** What the server already has. Missing until something is first sent. */
   sync?: SyncBook;

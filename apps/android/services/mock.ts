@@ -315,4 +315,12 @@ export const mockApi: Api = {
   async deleteAllBackups() {
     return { deleted: true, count: 0, cleanup: "completed" as const };
   },
+
+  async listCardBillReviews() {
+    return [];
+  },
+  async saveCardBillReview() {
+    return { revision: 1 };
+  },
+  async deleteCardBillReview() {},
 };

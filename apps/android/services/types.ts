@@ -224,4 +224,9 @@ export interface Api {
   downloadBackup(snapshotId: string): Promise<string>;
   deleteBackup(snapshotId: string): Promise<{ deleted: boolean; cleanup: "completed" | "pending" }>;
   deleteAllBackups(confirm: boolean): Promise<{ deleted: boolean; count: number; cleanup: "completed" | "pending" }>;
+
+  /** Private opt-in sync for structured credit card bill summaries (never PDFs, passwords or raw text). */
+  listCardBillReviews(): Promise<import("@/lib/paisa/cards/bill").CardBillReview[]>;
+  saveCardBillReview(review: import("@/lib/paisa/cards/bill").CardBillReview, expectedRevision?: number): Promise<{ revision: number }>;
+  deleteCardBillReview(id: string): Promise<void>;
 }
