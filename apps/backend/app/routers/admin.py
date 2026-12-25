@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db
+from ..db import DbSession
 from ..models import DeletionRequest, Report, User
 from .friends import set_blocked
 from .users import delete_account
@@ -37,13 +37,13 @@ def deletion_out(row: DeletionRequest) -> dict:
 
 
 @router.get("/deletion-requests")
-def list_deletions(status: str = Query(default="pending", max_length=16), db: Session = Depends(get_db), _: None = Depends(owner_only)):
+def list_deletions(db: DbSession, status: str = Query(default="pending", max_length=16), _: None = Depends(owner_only)):
     rows = db.query(DeletionRequest).filter(DeletionRequest.status == status).order_by(DeletionRequest.created_at).limit(100).all()
     return [deletion_out(row) for row in rows]
 
 
 @router.post("/deletion-requests/{request_id}/fulfill")
-def fulfill_deletion(request_id: str, db: Session = Depends(get_db), _: None = Depends(owner_only)):
+def fulfill_deletion(request_id: str, db: DbSession, _: None = Depends(owner_only)):
     """Deletes the account the request names, with the same rules as an in-app deletion."""
     row = db.get(DeletionRequest, request_id)
     if row is None:
@@ -64,7 +64,7 @@ def fulfill_deletion(request_id: str, db: Session = Depends(get_db), _: None = D
 
 
 @router.post("/deletion-requests/{request_id}/reject")
-def reject_deletion(request_id: str, db: Session = Depends(get_db), _: None = Depends(owner_only)):
+def reject_deletion(request_id: str, db: DbSession, _: None = Depends(owner_only)):
     row = db.get(DeletionRequest, request_id)
     if row is None:
         raise HTTPException(404, "That request could not be found.")
@@ -83,7 +83,7 @@ def report_out(row: Report) -> dict:
 
 
 @router.get("/reports")
-def list_reports(status: str = Query(default="pending", max_length=16), db: Session = Depends(get_db), _: None = Depends(owner_only)):
+def list_reports(db: DbSession, status: str = Query(default="pending", max_length=16), _: None = Depends(owner_only)):
     rows = db.query(Report).filter(Report.status == status).order_by(Report.created_at).limit(100).all()
     return [report_out(row) for row in rows]
 
@@ -93,7 +93,7 @@ class ResolveIn(BaseModel):
 
 
 @router.post("/reports/{report_id}/resolve")
-def resolve_report(report_id: str, body: ResolveIn, db: Session = Depends(get_db), _: None = Depends(owner_only)):
+def resolve_report(report_id: str, body: ResolveIn, db: DbSession, _: None = Depends(owner_only)):
     row = db.get(Report, report_id)
     if row is None:
         raise HTTPException(404, "That report could not be found.")

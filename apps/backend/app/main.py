@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .config import get_settings
 from .db import Base, SessionLocal, engine
@@ -71,6 +72,16 @@ def create_app() -> FastAPI:
     async def _not_accepted(_request: Request, error: RequestValidationError):
         # The app shows `detail` to the person when it is a plain sentence, so it is one. `errors` is for developers.
         return JSONResponse(status_code=422, content={"detail": "Some details were missing or not valid. Check them and try again.", "errors": [{"where": [str(p) for p in e.get("loc", [])], "problem": e.get("msg")} for e in error.errors()]})
+
+    @app.exception_handler(IntegrityError)
+    async def _integrity_conflict(_request: Request, _error: IntegrityError):
+        logging.getLogger("paisa").warning("Database integrity conflict on request")
+        return JSONResponse(status_code=409, content={"detail": "That change conflicts with another update. Refresh and try again."})
+
+    @app.exception_handler(SQLAlchemyError)
+    async def _persistence_unavailable(_request: Request, _error: SQLAlchemyError):
+        logging.getLogger("paisa").exception("Database commit or query failed")
+        return JSONResponse(status_code=503, content={"detail": "Could not save that right now. Please try again."})
 
     @app.get("/health", tags=["health"])
     def health():

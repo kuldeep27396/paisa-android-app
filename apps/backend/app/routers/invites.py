@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db, next_seq
+from ..db import DbSession, next_seq
 from ..idempotency import Once
 from ..models import Group, GroupMember, Invite, Person, User
 from ..security import current_user, optional_user, rate_hit, require_terms
@@ -52,7 +52,7 @@ def _guest_slots(db: Session, group_id: str) -> list[dict]:
 
 
 @router.post("")
-def create(body: InviteIn, once: Once = Depends(), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create(body: InviteIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
     earlier = once.earlier(db, user.id, "invite")
     if earlier is not None:
         return earlier
@@ -72,7 +72,7 @@ def create(body: InviteIn, once: Once = Depends(), user: User = Depends(current_
 
 
 @router.get("/{token}")
-def preview(token: str, viewer: User | None = Depends(optional_user), db: Session = Depends(get_db)):
+def preview(token: str, db: DbSession, viewer: User | None = Depends(optional_user)):
     """Open to anyone holding the link (the website shows it), so it says only what the link is for."""
     invite = _live(db, token)
     inviter = db.get(User, invite.inviter_id)
@@ -89,7 +89,7 @@ def preview(token: str, viewer: User | None = Depends(optional_user), db: Sessio
 
 
 @router.post("/{token}/claim")
-def claim(token: str, body: ClaimIn, once: Once = Depends(), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def claim(token: str, body: ClaimIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
     earlier = once.earlier(db, user.id, f"claim:{token}")
     if earlier is not None:
         return earlier

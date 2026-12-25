@@ -10,7 +10,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db
+from ..db import DbSession, commit_isolated
 from ..mail import Mailer, get_mailer
 from ..models import EmailVerification, LoginAttempt, PasswordReset, RefreshToken, User
 from ..security import access_token, current_user, digest, find_refresh_token, hash_password, issue_refresh_token, password_matches, rate_hit, reauth_token
@@ -123,7 +123,7 @@ def session_out(db: Session, user: User) -> dict:
 
 
 @router.post("/signup")
-def signup(body: Signup, db: Session = Depends(get_db)):
+def signup(body: Signup, db: DbSession):
     rate_hit(db, "all", "signup", get_settings().signups_per_hour, 3600)
     email = body.email.strip().lower()
     if db.query(User).filter(User.email == email).first() is not None:
@@ -141,7 +141,7 @@ def _recent_failures(db: Session, email: str) -> int:
 
 
 @router.post("/login")
-def login(body: Login, db: Session = Depends(get_db)):
+def login(body: Login, db: DbSession):
     settings = get_settings()
     email = body.email.strip().lower()[:320]
     # Too many wrong passwords for this address: nobody gets in for a while, even with the right one.
@@ -149,15 +149,14 @@ def login(body: Login, db: Session = Depends(get_db)):
         raise HTTPException(429, f"Too many wrong tries. Wait {settings.login_lock_minutes} minutes, or use \"Forgot password\".")
     user = db.query(User).filter(User.email == email).first()
     if user is None or not password_matches(user.password_hash, body.password):
-        db.add(LoginAttempt(email=email))
-        db.commit()  # kept even though this request ends in a refusal
+        commit_isolated(lambda iso: iso.add(LoginAttempt(email=email)))
         raise HTTPException(401, "Wrong email or password.")
     db.query(LoginAttempt).filter(LoginAttempt.email == email).delete()
     return session_out(db, user)
 
 
 @router.post("/password-reset", status_code=204)
-def request_password_reset(body: ResetRequest, db: Session = Depends(get_db), mailer: Mailer | None = Depends(get_mailer)):
+def request_password_reset(body: ResetRequest, db: DbSession, mailer: Mailer | None = Depends(get_mailer)):
     """Emails a link to choose a new password. The answer is the same whether or not the address has an account."""
     settings = get_settings()
     if mailer is None:
@@ -167,8 +166,7 @@ def request_password_reset(body: ResetRequest, db: Session = Depends(get_db), ma
         hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
         if db.query(PasswordReset).filter(PasswordReset.user_id == user.id, PasswordReset.created_at > hour_ago).count() < settings.password_resets_per_hour:
             token = secrets.token_urlsafe(32)
-            db.add(PasswordReset(user_id=user.id, token_hash=digest(token), expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.password_reset_minutes)))
-            db.commit()
+            commit_isolated(lambda iso: iso.add(PasswordReset(user_id=user.id, token_hash=digest(token), expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.password_reset_minutes))))
             link = f"{settings.website_url.rstrip('/')}/reset-password/{token}"
             text = (
                 f"Hello {user.display_name},\n\nSomeone asked to choose a new password for your Paisa account. "
@@ -184,7 +182,7 @@ def request_password_reset(body: ResetRequest, db: Session = Depends(get_db), ma
 
 
 @router.post("/password-reset/confirm", status_code=204)
-def confirm_password_reset(body: ResetConfirm, db: Session = Depends(get_db)):
+def confirm_password_reset(body: ResetConfirm, db: DbSession):
     row = db.query(PasswordReset).filter(PasswordReset.token_hash == digest(body.token)).one_or_none()
     user = db.get(User, row.user_id) if row is not None else None
     expired = row is not None and (row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc)
@@ -199,7 +197,7 @@ def confirm_password_reset(body: ResetConfirm, db: Session = Depends(get_db)):
 
 
 @router.post("/verify-email", status_code=204)
-def request_email_verification(user: User = Depends(current_user), db: Session = Depends(get_db), mailer: Mailer | None = Depends(get_mailer)):
+def request_email_verification(db: DbSession, user: User = Depends(current_user), mailer: Mailer | None = Depends(get_mailer)):
     """Emails a link that confirms the address on the account. Quiet 204 when it is already confirmed."""
     settings = get_settings()
     if mailer is None:
@@ -210,8 +208,7 @@ def request_email_verification(user: User = Depends(current_user), db: Session =
     if db.query(EmailVerification).filter(EmailVerification.user_id == user.id, EmailVerification.created_at > hour_ago).count() >= settings.email_verifies_per_hour:
         raise HTTPException(429, "Too many tries. Wait an hour and ask again.")
     token = secrets.token_urlsafe(32)
-    db.add(EmailVerification(user_id=user.id, token_hash=digest(token), expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.email_verify_minutes)))
-    db.commit()
+    commit_isolated(lambda iso: iso.add(EmailVerification(user_id=user.id, token_hash=digest(token), expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.email_verify_minutes))))
     link = f"{settings.website_url.rstrip('/')}/verify-email/{token}"
     minutes = settings.email_verify_minutes
     wait = f"{minutes // 60} hours" if minutes >= 60 else f"{minutes} minutes"
@@ -228,7 +225,7 @@ def request_email_verification(user: User = Depends(current_user), db: Session =
 
 
 @router.post("/verify-email/confirm", status_code=204)
-def confirm_email_verification(body: VerifyConfirm, db: Session = Depends(get_db)):
+def confirm_email_verification(body: VerifyConfirm, db: DbSession):
     row = db.query(EmailVerification).filter(EmailVerification.token_hash == digest(body.token)).one_or_none()
     user = db.get(User, row.user_id) if row is not None else None
     expired = row is not None and (row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc)
@@ -240,7 +237,7 @@ def confirm_email_verification(body: VerifyConfirm, db: Session = Depends(get_db
 
 
 @router.post("/clerk")
-def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVerifier = Depends(get_clerk_verifier), lookup: ClerkUserLookup = Depends(get_clerk_user_lookup)):
+def clerk_sign_in(body: ClerkIn, db: DbSession, verify: ClerkVerifier = Depends(get_clerk_verifier), lookup: ClerkUserLookup = Depends(get_clerk_user_lookup)):
     """Exchanges a Clerk session token for a Paisa session. Clerk proved who this is; the account is found or made here."""
     try:
         claims = verify(body.token)
@@ -288,7 +285,7 @@ def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVer
 
 
 @router.post("/refresh")
-def refresh(body: RefreshIn, db: Session = Depends(get_db)):
+def refresh(body: RefreshIn, db: DbSession):
     row = find_refresh_token(db, body.refresh_token)
     if row is None:
         raise HTTPException(401, "Sign in again to continue.")
@@ -298,7 +295,7 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)):
 
 
 @router.post("/logout", status_code=204)
-def logout(body: LogoutIn, db: Session = Depends(get_db)):
+def logout(body: LogoutIn, db: DbSession):
     row = find_refresh_token(db, body.refresh_token) if body.refresh_token else None
     if row is not None:
         row.revoked = True

@@ -9,7 +9,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db, next_seq
+from ..db import DbSession, next_seq
 from ..models import DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Report, Settlement, User
 from ..security import current_user, rate_hit, read_token
 from ..shapes import lookup_out, user_out
@@ -33,7 +33,7 @@ def me(user: User = Depends(current_user)):
 
 
 @router.patch("/users/me")
-def update_me(patch: ProfilePatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def update_me(patch: ProfilePatch, db: DbSession, user: User = Depends(current_user)):
     sent = patch.model_fields_set
     if "display_name" in sent and patch.display_name is not None:
         if not patch.display_name.strip():
@@ -58,7 +58,7 @@ def update_me(patch: ProfilePatch, user: User = Depends(current_user), db: Sessi
 
 
 @router.get("/users/lookup")
-def lookup(q: str = Query(min_length=1, max_length=320), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def lookup(db: DbSession, q: str = Query(min_length=1, max_length=320), user: User = Depends(current_user)):
     """Exact match on a whole @username or email. Never a partial match, a list or a suggestion."""
     rate_hit(db, user.id, "lookup", get_settings().lookups_per_hour, 3600)
     text = q.strip().lower()
@@ -102,7 +102,7 @@ class ReportIn(BaseModel):
 
 
 @router.post("/users/me/reports", status_code=201)
-def make_report(body: ReportIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def make_report(body: ReportIn, db: DbSession, user: User = Depends(current_user)):
     """A report about a person or a shared entry, for the owner to review. No copy of the entry is attached."""
     if body.kind not in REPORT_KINDS:
         raise HTTPException(422, "That kind of report is not known.")
@@ -122,7 +122,7 @@ def make_report(body: ReportIn, user: User = Depends(current_user), db: Session 
 
 
 @router.get("/users/me/export")
-def export(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def export(db: DbSession, user: User = Depends(current_user)):
     book = Book(db, user)
     seen, _gone = visible_groups(db, user)
     names = {g.id: g.name for g in db.query(Group).filter(Group.id.in_(seen))} if seen else {}
@@ -181,7 +181,7 @@ def delete_account(db: Session, user: User) -> None:
 
 
 @router.delete("/users/me", status_code=204)
-def delete_me(x_reauth_token: str | None = Header(default=None), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_me(db: DbSession, x_reauth_token: str | None = Header(default=None), user: User = Depends(current_user)):
     if not x_reauth_token or read_token(x_reauth_token, "reauth") != user.id:
         raise HTTPException(400, "Confirm it is you first, then try again.")
     delete_account(db, user)
@@ -195,7 +195,7 @@ class DeletionIn(BaseModel):
 
 
 @router.post("/account-deletion-requests", status_code=202)
-def request_deletion(body: DeletionIn, db: Session = Depends(get_db)):
+def request_deletion(body: DeletionIn, db: DbSession):
     """From the website, without sign-in. It is only recorded: the owner confirms who is asking before anything is deleted."""
     if "@" not in body.email:
         raise HTTPException(422, "Enter the email address of the account.")

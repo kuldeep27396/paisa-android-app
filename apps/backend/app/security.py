@@ -9,7 +9,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .db import get_db
+from .db import DbSession, commit_isolated
 from .models import RateHit, RefreshToken, User
 
 _hasher = PasswordHasher()
@@ -75,14 +75,20 @@ def require_terms(user: User) -> None:
         raise HTTPException(status_code=403, detail="Please read and accept the Terms to sync and share. Open Paisa and accept them, then try again.")
 
 
-def rate_hit(db: Session, key: str, action: str, limit: int, window_seconds: int) -> None:
-    """Counts one attempt and refuses with 429 once `limit` is passed within the window. Committed at once, like a failed sign-in."""
+def rate_hit(_db: Session | None, key: str, action: str, limit: int, window_seconds: int) -> None:
+    """Counts one attempt and refuses with 429 once `limit` is passed within the window.
+    Commits in its own short transaction so unrelated pending writes are never committed early."""
     since = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
-    count = db.query(RateHit).filter(RateHit.key == key, RateHit.action == action, RateHit.created_at > since).count()
-    if count >= limit:
+
+    def _record(iso: Session) -> bool:
+        count = iso.query(RateHit).filter(RateHit.key == key, RateHit.action == action, RateHit.created_at > since).count()
+        if count >= limit:
+            return False
+        iso.add(RateHit(key=key, action=action))
+        return True
+
+    if not commit_isolated(_record):
         raise HTTPException(status_code=429, detail="Too many tries. Wait a while and try again.")
-    db.add(RateHit(key=key, action=action))
-    db.commit()
 
 
 def _bearer(authorization: str | None) -> str | None:
@@ -91,7 +97,7 @@ def _bearer(authorization: str | None) -> str | None:
     return authorization[7:].strip()
 
 
-def current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User:
+def current_user(db: DbSession, authorization: str | None = Header(default=None)) -> User:
     token = _bearer(authorization)
     user_id = read_token(token, "access") if token else None
     user = db.get(User, user_id) if user_id else None
@@ -101,7 +107,7 @@ def current_user(authorization: str | None = Header(default=None), db: Session =
     return user
 
 
-def optional_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User | None:
+def optional_user(db: DbSession, authorization: str | None = Header(default=None)) -> User | None:
     token = _bearer(authorization)
     user_id = read_token(token, "access") if token else None
     return db.get(User, user_id) if user_id else None

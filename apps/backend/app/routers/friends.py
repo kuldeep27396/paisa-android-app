@@ -4,7 +4,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db
+from ..db import DbSession
 from ..idempotency import Once
 from ..models import Friendship, User
 from ..security import current_user, rate_hit, require_terms
@@ -33,14 +33,14 @@ def request_out(row: Friendship, viewer: User, db: Session) -> dict:
 
 
 @router.get("")
-def friends(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def friends(db: DbSession, user: User = Depends(current_user)):
     rows = db.query(Friendship).filter(Friendship.status == "accepted", or_(Friendship.requester_id == user.id, Friendship.addressee_id == user.id))
     others = [db.get(User, row.addressee_id if row.requester_id == user.id else row.requester_id) for row in rows]
     return [friend_out(other) for other in sorted((o for o in others if o is not None), key=lambda o: o.display_name.lower())]
 
 
 @router.get("/requests")
-def requests(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def requests(db: DbSession, user: User = Depends(current_user)):
     rows = db.query(Friendship).filter(Friendship.status == "pending", or_(Friendship.requester_id == user.id, Friendship.addressee_id == user.id)).order_by(Friendship.created_at.desc())
     return [request_out(row, user, db) for row in rows]
 
@@ -50,7 +50,7 @@ class RequestIn(BaseModel):
 
 
 @router.post("/requests")
-def send_request(body: RequestIn, once: Once = Depends(), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def send_request(body: RequestIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
     earlier = once.earlier(db, user.id, "friend-request")
     if earlier is not None:
         return earlier
@@ -81,7 +81,7 @@ def send_request(body: RequestIn, once: Once = Depends(), user: User = Depends(c
 
 
 @router.post("/requests/{request_id}/{answer}")
-def answer_request(request_id: str, answer: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def answer_request(request_id: str, answer: str, db: DbSession, user: User = Depends(current_user)):
     if answer not in ("accept", "decline", "block"):
         raise HTTPException(404, "That could not be found.")
     row = db.get(Friendship, request_id)
@@ -109,7 +109,7 @@ def set_blocked(db: Session, blocker: User, other: User) -> None:
 
 
 @router.post("/block")
-def block(body: RequestIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def block(body: RequestIn, db: DbSession, user: User = Depends(current_user)):
     """Blocks an accepted friend (or anyone): no new requests or invites either way. Shared history is untouched."""
     other = db.get(User, body.user_id)
     if other is None:
@@ -121,7 +121,7 @@ def block(body: RequestIn, user: User = Depends(current_user), db: Session = Dep
 
 
 @router.post("/unblock")
-def unblock(body: RequestIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def unblock(body: RequestIn, db: DbSession, user: User = Depends(current_user)):
     """Lifts a block I made. A block the other person made is not mine to lift."""
     other = db.get(User, body.user_id)
     row = between(db, user.id, other.id) if other is not None else None
@@ -134,7 +134,7 @@ def unblock(body: RequestIn, user: User = Depends(current_user), db: Session = D
 
 
 @router.delete("/requests/{request_id}", status_code=204)
-def cancel_request(request_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def cancel_request(request_id: str, db: DbSession, user: User = Depends(current_user)):
     row = db.get(Friendship, request_id)
     if row is not None and row.requester_id == user.id and row.status == "pending":
         db.delete(row)
