@@ -185,18 +185,19 @@ jobs:
           chmod 600 "$RUNNER_TEMP/store-pass.txt" "$RUNNER_TEMP/key-pass.txt"
           java -jar "$RUNNER_TEMP/bundletool.jar" build-apks \
             --bundle="$AAB" --output="$RUNNER_TEMP/app.apks" \
+            --mode=universal \
             --ks="$KEYSTORE" --ks-pass=file:"$RUNNER_TEMP/store-pass.txt" \
             --ks-key-alias="$PLAY_UPLOAD_KEY_ALIAS" --key-pass=file:"$RUNNER_TEMP/key-pass.txt"
           mkdir -p "$RUNNER_TEMP/apks-out"
-          unzip -o -q "$RUNNER_TEMP/app.apks" base.apk -d "$RUNNER_TEMP/apks-out"
+          unzip -o -q "$RUNNER_TEMP/app.apks" universal.apk -d "$RUNNER_TEMP/apks-out"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           if [ -z "$APKSIGNER" ]; then
             yes | sdkmanager "build-tools;35.0.0" >/dev/null
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           fi
-          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/apks-out/base.apk"
+          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/apks-out/universal.apk"
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort | tail -1)
-          if [ -n "$ZIPALIGN" ]; then "$ZIPALIGN" -c -P 16 -v 4 "$RUNNER_TEMP/apks-out/base.apk" >/dev/null && echo "zipalign: 16 KB pages OK" || echo "::warning::zipalign 16 KB check could not run or did not pass (the ELF check below is authoritative)"; fi
+          if [ -n "$ZIPALIGN" ]; then "$ZIPALIGN" -c -P 16 -v 4 "$RUNNER_TEMP/apks-out/universal.apk" >/dev/null && echo "zipalign: 16 KB pages OK" || echo "::warning::zipalign 16 KB check could not run or did not pass (the ELF check below is authoritative)"; fi
 
       - name: Check native libraries are 16 KB page aligned
         run: |
