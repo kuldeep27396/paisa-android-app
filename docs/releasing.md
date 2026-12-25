@@ -5,6 +5,7 @@
 - User-facing versions follow semantic versioning in `apps/android/app.json`.
 - Google Play `versionCode` increases strictly monotonically on every uploaded `.aab`.
 - **Debug APK (`.github/workflows/android-apk.yml`):** signed with Expo's debug key, retained for 30 days. Internal testing only — never advertise as a stable public download or promise in-place upgrade to a Play-signed build.
+- **Direct Release APK (`.github/workflows/android-release.yml`):** manual `workflow_dispatch` with `tag` (e.g. `v1.0.0-beta.1`) and `version_code`. Signed with the owner's `PLAY_UPLOAD_*` secrets, verified with `apksigner`, published with `paisa-<tag>.apk`, stable `paisa.apk`, and `.sha256` checksums on GitHub Releases. Once published, set `DIRECT_APK_READY = true` in `src/lib/site.ts` to activate the **Download APK** button on `/`. Note: switching later from a GitHub APK to Google Play requires reinstalling because Play App Signing uses a different key.
 - **Signed Play bundle (`.github/workflows/android-play.yml`):** manual `workflow_dispatch`, requires all four `PLAY_UPLOAD_*` secrets, validates `targetSdkVersion >= 36` on the built `.aab` via `bundletool dump manifest`, verifies the signature and 16 KB page alignment on `universal.apk`, and retains `paisa-play-bundle` + symbols for 30 days.
 
 ## Release record template

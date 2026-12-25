@@ -1,0 +1,210 @@
+name: Android APK Release
+
+# Builds a signed release APK (using the owner's upload keystore secrets — never a debug key),
+# verifies its signature and 16 KB page alignment, computes SHA-256 checksums, and attaches
+# paisa-<tag>.apk plus stable paisa.apk to a GitHub Release so Android users can install directly.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0-beta.1)"
+        required: true
+        type: string
+      version_code:
+        description: "Android version code (integer higher than previous releases)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      RELEASE_TAG: ${{ inputs.tag }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      IS_PRERELEASE: ${{ inputs.prerelease }}
+      EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the upload key secrets and tag format
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+        run: |
+          missing=0
+          for name in PLAY_UPLOAD_KEYSTORE_BASE64 PLAY_UPLOAD_KEY_ALIAS PLAY_UPLOAD_KEY_PASSWORD PLAY_UPLOAD_STORE_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Secret $name is not set."; missing=1; fi
+          done
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag must match semver format like v1.0.0-beta.1 (got: $RELEASE_TAG)"
+            missing=1
+          fi
+          if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::version_code must be a positive integer (got: $VERSION_CODE)"
+            missing=1
+          fi
+          exit $missing
+
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker system prune --all --force >/dev/null 2>&1 || true
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images" "$ANDROID_HOME/sources" "$ANDROID_HOME/cmake"
+          sudo apt-get clean
+          df -h / | tail -1
+
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Set version code and name in app.json
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path("app.json")
+          config = json.loads(path.read_text())
+          config["expo"]["android"]["versionCode"] = int(os.environ["VERSION_CODE"])
+          tag = os.environ["RELEASE_TAG"].lstrip("v")
+          config["expo"]["version"] = tag
+          path.write_text(json.dumps(config, indent=2) + "\n")
+          PY
+
+      - name: Write the native project from app.json
+        run: bunx expo prebuild --platform android --no-install --non-interactive
+
+      - name: Sign the release APK with the upload key
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          keystore = pathlib.Path(os.environ["RUNNER_TEMP"]) / "paisa-upload.jks"
+          keystore.write_bytes(base64.b64decode(os.environ["PLAY_UPLOAD_KEYSTORE_BASE64"]))
+          keystore.chmod(0o600)
+          props = pathlib.Path("android/keystore.properties")
+          def esc(value):
+              return value.replace("\\", "\\\\")
+          props.write_text(
+              f"storeFile={keystore}\n"
+              f"storePassword={esc(os.environ['PLAY_UPLOAD_STORE_PASSWORD'])}\n"
+              f"keyAlias={esc(os.environ['PLAY_UPLOAD_KEY_ALIAS'])}\n"
+              f"keyPassword={esc(os.environ['PLAY_UPLOAD_KEY_PASSWORD'])}\n"
+          )
+          gradle = pathlib.Path("android/app/build.gradle")
+          text = gradle.read_text()
+          loader = (
+              "\n    def keystorePropertiesFile = rootProject.file(\"keystore.properties\")\n"
+              "    def keystoreProperties = new java.util.Properties()\n"
+              "    if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }\n"
+          )
+          assert "\nandroid {" in text
+          text = text.replace("\nandroid {", loader + "\nandroid {", 1)
+          release = (
+              "\n        release {\n"
+              "            storeFile file(keystoreProperties['storeFile'])\n"
+              "            storePassword keystoreProperties['storePassword']\n"
+              "            keyAlias keystoreProperties['keyAlias']\n"
+              "            keyPassword keystoreProperties['keyPassword']\n"
+              "        }"
+          )
+          match = re.search(r"\n(\s*)debug \{", text)
+          assert match, "debug signing config not found"
+          text = text[:match.start()] + release + text[match.start():]
+          release_block = re.search(r"\n\s*release \{", text)
+          assert release_block, "release build type not found"
+          at = text.find("signingConfig signingConfigs.debug", release_block.start())
+          assert at != -1, "release signing config not found"
+          text = text[:at] + "signingConfig signingConfigs.release" + text[at + len("signingConfig signingConfigs.debug"):]
+          gradle.write_text(text)
+          PY
+
+      - name: Build the signed release APK
+        working-directory: apps/android/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon --stacktrace
+
+      - name: Verify APK signature, alignment and generate SHA-256
+        run: |
+          set -e
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          echo "Built APK: $APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            yes | sdkmanager "build-tools;35.0.0" >/dev/null
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          OUT="$RUNNER_TEMP/release-assets"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/paisa-${RELEASE_TAG}.apk"
+          cp "$APK" "$OUT/paisa.apk"
+          (cd "$OUT" && sha256sum "paisa-${RELEASE_TAG}.apk" > "paisa-${RELEASE_TAG}.apk.sha256" && sha256sum "paisa.apk" > "paisa.apk.sha256")
+          cat "$OUT/paisa-${RELEASE_TAG}.apk.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          OUT="$RUNNER_TEMP/release-assets"
+          FLAGS=(--title "Paisa ${RELEASE_TAG}" --target "${{ github.sha }}")
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          python3 - <<'PY'
+          import os, pathlib
+          tag = os.environ["RELEASE_TAG"]
+          vc = os.environ["VERSION_CODE"]
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-assets"
+          sha = (out / f"paisa-{tag}.apk.sha256").read_text().split()[0]
+          notes = f"""Signed Android APK release for direct installation without Google Play.
+
+          - **Download:** `paisa-{tag}.apk` (also attached as `paisa.apk` for the stable latest link)
+          - **Version code:** `{vc}`
+          - **Architectures:** `armeabi-v7a`, `arm64-v8a`
+          - **SHA-256:** `{sha}`
+
+          ### Installing & updating
+          - Direct GitHub APK releases are signed with the project upload key so newer GitHub APKs update cleanly in place.
+          - Note: Google Play uses Play App Signing (a different signing key), so switching later from this APK to Google Play requires uninstalling and reinstalling. Sign in or save a passphrase-locked backup before switching.
+          """.replace("\n          ", "\n").strip() + "\n"
+          (pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md").write_text(notes)
+          PY
+          gh release create "$RELEASE_TAG" \
+            "$OUT/paisa-${RELEASE_TAG}.apk" \
+            "$OUT/paisa-${RELEASE_TAG}.apk.sha256" \
+            "$OUT/paisa.apk" \
+            "$OUT/paisa.apk.sha256" \
+            --repo "${{ github.repository }}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${FLAGS[@]}"

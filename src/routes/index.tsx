@@ -7,9 +7,11 @@ import {
   DEVELOPER_NAME,
   DEVELOPER_WEBSITE,
   DEVELOPER_WEBSITE_LABEL,
+  RELEASES_URL,
   REPO_PUBLIC,
   REPO_URL,
   WEBSITE_URL,
+  activeDirectApkUrl,
   activePlayListingUrl,
 } from "@/lib/site";
 
@@ -117,11 +119,13 @@ export const Route = createFileRoute("/")({
 export interface HomePageProps {
   repoPublic?: boolean;
   playUrl?: string | null;
+  directApkUrl?: string | null;
 }
 
 export function HomePage({
   repoPublic = REPO_PUBLIC,
   playUrl = activePlayListingUrl(),
+  directApkUrl = activeDirectApkUrl(),
 }: HomePageProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -226,6 +230,23 @@ export function HomePage({
                     See screenshots
                   </a>
                 </>
+              ) : directApkUrl ? (
+                <>
+                  <a
+                    href={directApkUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--ph-gold)] px-6 text-[16px] font-bold text-[var(--ph-ink)] hover:opacity-95"
+                  >
+                    Download APK
+                  </a>
+                  <a
+                    href="#screens"
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/30 px-6 text-[16px] font-semibold text-white hover:bg-white/10"
+                  >
+                    See screenshots
+                  </a>
+                </>
               ) : (
                 <>
                   <a
@@ -236,12 +257,12 @@ export function HomePage({
                   </a>
                   {repoPublic ? (
                     <a
-                      href={REPO_URL}
+                      href={RELEASES_URL}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/30 px-6 text-[16px] font-semibold text-white hover:bg-white/10"
                     >
-                      View on GitHub
+                      APK releases
                     </a>
                   ) : null}
                 </>
@@ -251,7 +272,9 @@ export function HomePage({
             <p className="mt-4 text-sm font-medium text-white/80">
               {playUrl
                 ? "Free for Android · Available on Google Play"
-                : "Free for Android · Coming to Google Play."}
+                : directApkUrl
+                  ? "Free for Android · Signed APK (no Play Store needed) · SHA-256 on GitHub Releases"
+                  : "Free for Android · Coming to Google Play."}
             </p>
           </div>
 
@@ -583,6 +606,15 @@ export function HomePage({
                   >
                     Get it on Google Play
                   </a>
+                ) : directApkUrl ? (
+                  <a
+                    href={directApkUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--ph-gold)] px-6 text-[16px] font-bold text-[var(--ph-ink)] hover:opacity-95"
+                  >
+                    Download APK
+                  </a>
                 ) : (
                   <a
                     href="#screens"
@@ -593,12 +625,12 @@ export function HomePage({
                 )}
                 {repoPublic ? (
                   <a
-                    href={REPO_URL}
+                    href={directApkUrl ? RELEASES_URL : REPO_URL}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/30 px-6 text-[16px] font-semibold text-white hover:bg-white/10"
                   >
-                    View on GitHub
+                    {directApkUrl ? "Release notes & SHA-256" : "View on GitHub"}
                   </a>
                 ) : (
                   <Link
@@ -609,7 +641,11 @@ export function HomePage({
                   </Link>
                 )}
               </div>
-              {!playUrl ? (
+              {directApkUrl && !playUrl ? (
+                <p className="mt-4 text-sm text-white/80">
+                  Direct GitHub APK updates in place across releases; switching later to Google Play requires reinstalling.
+                </p>
+              ) : !playUrl ? (
                 <p className="mt-4 text-sm text-white/80">Coming to Google Play.</p>
               ) : null}
             </div>
