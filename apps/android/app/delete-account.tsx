@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { canExport, exportTextFile } from "@/lib/device/files";
+import { removeReceiptFiles } from "@/lib/device/receipts";
 import { readable } from "@/lib/layout";
 import { expensesCsv } from "@/lib/paisa/backup/csv";
 import * as svc from "@/lib/paisa/services";
@@ -40,6 +41,7 @@ export default function DeleteAccount() {
       setBusy(false);
       return false;
     }
+    if (result.removableReceipts.length > 0) removeReceiptFiles(result.removableReceipts);
     await endSession({ skipBookSwitch: true });
     router.replace("/onboarding");
     return true;

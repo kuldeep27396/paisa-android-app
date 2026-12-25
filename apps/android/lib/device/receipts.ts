@@ -45,13 +45,18 @@ export function receiptUri(name: string): string | null {
   }
 }
 
-/** Removes photos no expense points at any more. */
-export function cleanReceipts(keep: ReadonlySet<string>): void {
+/** Deletes one explicit receipt or temporary screenshot file by name. Never touches any other file. */
+export function removeReceiptFile(name: string): void {
+  if (!name || name.includes("/") || name.includes("\\")) return;
   try {
-    for (const entry of folder().list()) {
-      if (entry instanceof File && !keep.has(entry.name)) entry.delete();
-    }
+    const file = new File(folder(), name);
+    if (file.exists) file.delete();
   } catch {
-    // Cleaning up is best effort.
+    // Best effort; leaving a file is safer than deleting the wrong one.
   }
+}
+
+/** Deletes only the explicit filenames proven unreferenced by every surviving book. */
+export function removeReceiptFiles(names: readonly string[]): void {
+  for (const name of names) removeReceiptFile(name);
 }

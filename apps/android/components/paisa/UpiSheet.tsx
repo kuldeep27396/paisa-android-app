@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { copyText } from "@/lib/device/clipboard";
 import { canShareImage, shareImage } from "@/lib/device/files";
 import { ocrAvailable, recognizeText } from "@/lib/device/ocr";
-import { addReceipt, receiptsAvailable, receiptUri } from "@/lib/device/receipts";
+import { addReceipt, receiptsAvailable, receiptUri, removeReceiptFile } from "@/lib/device/receipts";
 import { openUpiApp, shareMessage } from "@/lib/device/upi";
 import { success } from "@/lib/haptics";
 import type { Debt } from "@/lib/paisa/domain/types";
@@ -161,7 +161,10 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     const picked = await addReceipt("library");
     if (!("name" in picked)) return;
     const uri = receiptUri(picked.name);
-    if (!uri) return;
+    if (!uri) {
+      removeReceiptFile(picked.name);
+      return;
+    }
     setReadingProof(true);
     try {
       const localText = ocrAvailable ? await recognizeText(uri) : null;
@@ -194,6 +197,7 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     } catch (e) {
       setProof(messageOf(e));
     } finally {
+      removeReceiptFile(picked.name);
       setReadingProof(false);
     }
   };

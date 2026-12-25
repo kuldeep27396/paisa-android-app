@@ -11,4 +11,6 @@ export function receiptUri(_name: string): string | null {
   return null;
 }
 
-export function cleanReceipts(_keep: ReadonlySet<string>): void {}
+export function removeReceiptFile(_name: string): void {}
+
+export function removeReceiptFiles(_names: readonly string[]): void {}
