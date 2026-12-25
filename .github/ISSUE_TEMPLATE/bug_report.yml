@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a bug using fictional data only.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please use **synthetic/fictional data only**. Never share real receipts, bank statements, PDF passwords, tokens or phone numbers.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: App version / device / Android version
+      placeholder: e.g. Android 15, Pixel 8, commit fd497e7
