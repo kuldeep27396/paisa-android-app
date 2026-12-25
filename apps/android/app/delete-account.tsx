@@ -154,16 +154,7 @@ export default function DeleteAccount() {
             {exportNote ? <Text className="text-[13px] leading-[18px] text-destructive">{exportNote}</Text> : null}
           </View>
 
-          {session && serverDeletedFor ? (
-            <View className="gap-stack">
-              <Text className={heading}>Finish clearing this phone</Text>
-              <Text className={body}>Your account has already been deleted on the server. Retry clearing its saved copy on this phone.</Text>
-              <Button className="min-h-[52px] bg-destructive" disabled={busy} onPress={() => { setBusy(true); void clearLocalOwner(serverDeletedFor); }}>
-                {busy ? "Clearing…" : "Retry local cleanup"}
-              </Button>
-              {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
-            </View>
-          ) : session ? (
+          {session && !serverDeletedFor ? (
             <View className="gap-stack">
               <Text className={heading}>Confirm it's you</Text>
               {withPassword ? (

@@ -20,6 +20,8 @@ describe("Hindi", () => {
     expect(hi("Retry opening")).toBe("फिर से खोलने की कोशिश करें");
     expect(hi("Send this photo to Paisa for reading")).toBe("पढ़ने के लिए यह फ़ोटो Paisa को भेजें");
     expect(hi("A local model, 378 MB.")).toBe("एक लोकल मॉडल, 378 MB।");
+    expect(hi("Your saved records for this account could not be read. Nothing was changed.")).toBe("इस खाते के सहेजे गए रिकॉर्ड पढ़े नहीं जा सके। कुछ भी बदला नहीं गया।");
+    expect(hi("Your saved records for this account could not be opened just now. Try again.")).toBe("इस खाते के सहेजे गए रिकॉर्ड अभी खोले नहीं जा सके। फिर से कोशिश करें।");
   });
   it("has no empty translations and every pattern keeps its changing parts", () => {
     expect(Object.values(HI.exact).every((value) => value.trim().length > 0)).toBe(true);

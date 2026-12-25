@@ -118,4 +118,22 @@ describe('model download coordinator and device preferences', () => {
     expect(resolveModelPrefs({ kind: 'missing' }, { wifiOnly: false, aiModelDisabled: true })).toEqual({ wifiOnly: false, disabled: true, readable: true });
     expect(resolveModelPrefs({ kind: 'missing' }, null)).toEqual({ wifiOnly: true, disabled: false, readable: true });
   });
+
+  test('malformed field shapes in stored prefs suspend automatic downloads', () => {
+    expect(resolveModelPrefs({ kind: 'found', raw: '{"wifiOnly":"yes","disabled":false}' })).toEqual({
+      wifiOnly: true,
+      disabled: true,
+      readable: false,
+    });
+    expect(resolveModelPrefs({ kind: 'found', raw: '[]' })).toEqual({
+      wifiOnly: true,
+      disabled: true,
+      readable: false,
+    });
+    expect(resolveModelPrefs({ kind: 'found', raw: '{"wifiOnly":true,"disabled":"no"}' })).toEqual({
+      wifiOnly: true,
+      disabled: true,
+      readable: false,
+    });
+  });
 });

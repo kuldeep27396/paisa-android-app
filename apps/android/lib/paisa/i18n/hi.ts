@@ -154,6 +154,8 @@ export const HI: Dictionary = {
     Privacy: 'गोपनीयता', 'Everything you enter is kept only on this phone. There is no account, no server and no tracking.': 'आप जो भी लिखते हैं वह सिर्फ़ इसी फ़ोन में रहता है। कोई अकाउंट नहीं, कोई सर्वर नहीं, कोई ट्रैकिंग नहीं।',
     'Names, descriptions and anything you typed stay as you wrote them.': 'नाम, ब्योरे और जो भी आपने लिखा है, वैसा ही रहेगा।',
     'An older Google Drive backup connection is paused to keep accounts separate. Reconnect Drive to use it with this account.': 'खातों को अलग रखने के लिए पुराना Google Drive बैकअप कनेक्शन रोक दिया गया है। इस खाते के साथ उपयोग करने के लिए Drive को फिर से जोड़ें।',
+    'Your saved records for this account could not be read. Nothing was changed.': 'इस खाते के सहेजे गए रिकॉर्ड पढ़े नहीं जा सके। कुछ भी बदला नहीं गया।',
+    'Your saved records for this account could not be opened just now. Try again.': 'इस खाते के सहेजे गए रिकॉर्ड अभी खोले नहीं जा सके। फिर से कोशिश करें।',
     'Currency cannot be changed after adding expenses, payments, income, or budgets.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती।',
     'Currency cannot be changed after adding expenses, payments, income, or budgets. Existing amounts stay in {currency}.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती। पुरानी रक़में {currency} में ही रहेंगी।',
     'Not available': 'उपलब्ध नहीं', 'On this phone': 'इस फ़ोन में', Downloading: 'डाउनलोड हो रहा है', 'Not downloaded': 'डाउनलोड नहीं हुआ',

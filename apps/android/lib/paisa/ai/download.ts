@@ -26,11 +26,19 @@ export function resolveModelPrefs(
   }
   if (deviceRead.kind === "found") {
     try {
-      const parsed = JSON.parse(deviceRead.raw) as Partial<ModelDevicePrefs>;
-      if (!parsed || typeof parsed !== "object") throw new Error("bad prefs");
+      const parsed = JSON.parse(deviceRead.raw) as Record<string, unknown>;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        typeof parsed.wifiOnly !== "boolean" ||
+        typeof parsed.disabled !== "boolean"
+      ) {
+        return { wifiOnly: true, disabled: true, readable: false };
+      }
       return {
-        wifiOnly: typeof parsed.wifiOnly === "boolean" ? parsed.wifiOnly : true,
-        disabled: parsed.disabled === true,
+        wifiOnly: parsed.wifiOnly,
+        disabled: parsed.disabled,
         readable: true,
       };
     } catch {

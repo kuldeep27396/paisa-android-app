@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { modelGenerate, useModelStatus } from "@/lib/device/model";
 import { ocrAvailable, recognizeText } from "@/lib/device/ocr";
-import { addReceipt, receiptsAvailable, receiptUri } from "@/lib/device/receipts";
+import { addReceipt, receiptsAvailable, receiptUri, removeReceiptFile } from "@/lib/device/receipts";
 import { readable } from "@/lib/layout";
 import { refineReceiptOcr } from "@/lib/paisa/ocr/aiReceipt";
 import { canReadImages, decideImageRead } from "@/lib/paisa/ocr/availability";
@@ -30,8 +30,25 @@ export default function ReceiptExpense() {
   const [serverReadingOn, setServerReadingOn] = useState<boolean | null>(null);
   const modelStatus = useModelStatus();
   const last = useRef<string | null>(null);
+  const pendingFile = useRef<string | null>(null);
+  const handedOff = useRef(false);
   const target = groupId ?? null;
   const readingOn = canReadImages(ocrAvailable, serverReadingOn);
+
+  useEffect(() => {
+    return () => {
+      if (!handedOff.current && pendingFile.current) {
+        removeReceiptFile(pendingFile.current);
+        pendingFile.current = null;
+      }
+    };
+  }, []);
+
+  const handOffDraft = (draft: AiDraft, name: string | null) => {
+    handedOff.current = true;
+    pendingFile.current = null;
+    reviewDraft(draft, name);
+  };
 
   useEffect(() => {
     if (USE_MOCK_API) {
@@ -49,7 +66,7 @@ export default function ReceiptExpense() {
     try {
       const uri = name ? receiptUri(name) : null;
       if (name === null && USE_MOCK_API) {
-        reviewDraft(await api.parseReceipt({ imageUri: null, groupId: target }), null);
+        handOffDraft(await api.parseReceipt({ imageUri: null, groupId: target }), null);
         return;
       }
       let localDraft: AiDraft | null = null;
@@ -82,7 +99,7 @@ export default function ReceiptExpense() {
         consentForThisImage: false,
       });
       if (decision === "use-local" && localDraft) {
-        reviewDraft(localDraft, name);
+        handOffDraft(localDraft, name);
         return;
       }
       if (decision === "ask-upload" && name) {
@@ -91,7 +108,7 @@ export default function ReceiptExpense() {
         return;
       }
       if (localDraft) {
-        reviewDraft(localDraft, name);
+        handOffDraft(localDraft, name);
         return;
       }
       setFailure("Could not read text from that bill. Try a clearer photo, or type it in.");
@@ -114,7 +131,7 @@ export default function ReceiptExpense() {
     setReading(true);
     try {
       const uri = receiptUri(name);
-      reviewDraft(await api.parseReceipt({ imageUri: uri, groupId: target }), name);
+      handOffDraft(await api.parseReceipt({ imageUri: uri, groupId: target }), name);
     } catch (e) {
       setFailure(messageOf(e));
       setReading(false);
@@ -125,7 +142,14 @@ export default function ReceiptExpense() {
     setNote(null);
     setAskUpload(null);
     const picked = await addReceipt(from);
-    if ("name" in picked) return readLocally(picked.name);
+    if ("name" in picked) {
+      if (pendingFile.current && pendingFile.current !== picked.name) {
+        removeReceiptFile(pendingFile.current);
+      }
+      pendingFile.current = picked.name;
+      handedOff.current = false;
+      return readLocally(picked.name);
+    }
     if (picked.problem === "denied") setNote("Paisa can't use the camera. Allow it in the phone's settings, or choose a photo instead.");
     if (picked.problem === "failed") setNote("That photo could not be opened. Try another one.");
   };

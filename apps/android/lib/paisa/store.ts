@@ -708,8 +708,9 @@ export function retrySave(): void {
   emit();
 }
 
-/** The unreadable saved text, for offering it back to the person as a file. */
-export const damagedSaveRaw = (): string | null => unreadable?.raw ?? null;
+/** The unreadable saved text for the active owner only, for offering it back as a file. */
+export const damagedSaveRaw = (): string | null =>
+  unreadable && unreadable.owner === activeOwner ? unreadable.raw : null;
 
 /** Opens the last good copy instead of the unreadable book (only if it belongs to this owner). */
 export async function restoreLastGood(): Promise<boolean> {

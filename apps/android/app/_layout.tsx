@@ -134,15 +134,15 @@ export default function RootLayout() {
   }, [hydrated, save.readFailed, save.unreadable]);
 
   // Download the on-device model in the background using device-wide preferences (Wi-Fi only by default).
-  // Retries on Wi-Fi reconnect and foreground return; deleting opts out until the person asks again.
+  // Gate on hydrated, readable, non-sample book so a failed first open never persists default preferences.
   useEffect(() => {
-    if (!hydrated || isSampleMode()) return;
+    if (!hydrated || save.readFailed || save.unreadable || isSampleMode()) return;
     const settings = getDb().settings;
     return startModelAutoRetry({
       wifiOnly: settings.wifiOnly,
       aiModelDisabled: settings.aiModelDisabled,
     });
-  }, [hydrated]);
+  }, [hydrated, save.readFailed, save.unreadable]);
 
   const t = useT();
   const pushed = (title: string) => ({
