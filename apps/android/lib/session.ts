@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
+import { sweepStatementPdfCache } from "@/lib/device/cardBill";
 import { activateBook, GUEST_OWNER } from "@/lib/paisa/store";
 import { onTokensRefreshed, onUnauthorized, setAuthTokens, USE_MOCK_API, type ApiUser, type Session } from "@/services/api";
 import { setMockToken } from "@/services/mock";
@@ -94,6 +95,7 @@ export async function updateSessionUser(user: ApiUser): Promise<void> {
 
 /** Signs out on this phone. This account's book is put away whole and the guest book opens; nothing is deleted. */
 export async function endSession(opts: { skipBookSwitch?: boolean } = {}): Promise<void> {
+  void sweepStatementPdfCache();
   if (!session) {
     apply(null);
     await store.clear().catch(() => {});

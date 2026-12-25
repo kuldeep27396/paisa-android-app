@@ -3,6 +3,12 @@ import { formatPaise, isValidAmountMinor, isValidShareMinor } from '../domain/mo
 import { phraseFacts, type Generate } from '../ai/guard';
 import { isValidIsoDate, nowIso } from '../utils/date';
 
+/**
+ * Private bill-summary sync stays hidden in the first PDF APK until bill history shares the
+ * same pending push queue, recovery, deletion and multi-device tests as synced records.
+ */
+export const CARD_BILL_SYNC_UI_ENABLED = false;
+
 /** Structured summary fields only. Never holds PDFs, paths, passwords, raw text or card numbers. */
 export interface CardBillReview {
   id: string;
@@ -91,43 +97,77 @@ export function parseStatementPages(pages: readonly string[]): ParsedStatementDr
   const sourceHints: ParsedStatementDraft['sourceHints'] = {};
   const conflicts: string[] = [];
 
-  const totalRe = new RegExp(`(?:total\\s+(?:amount\\s+)?due|total\\s+balance\\s+due|new\\s+balance)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
-  const minRe = new RegExp(`(?:minimum\\s+(?:amount\\s+)?due|min\\.?\\s+(?:amt\\.?\\s+)?due)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
+  const totalLabelRe = /(?:total\s+(?:amount\s+|payment\s+)?dues?|total\s+balance\s+due|new\s+balance|amount\s+payable)/i;
+  const minLabelRe = /(?:minimum\s+(?:amount\s+|payment\s+)?dues?|min\.?\s+(?:amt\.?\s+|payment\s+)?dues?)/i;
+  const dueLabelRe = /(?:payment\s+due\s+date|due\s+date)/i;
+  const feeLabelRe = /(?:late\s+(?:payment\s+)?fee|annual\s+(?:membership\s+)?fee|fees?\s*(?:&|and)?\s*charges?|total\s+fees?)/i;
+  const interestLabelRe = /(?:finance\s+charges?|interest\s+(?:charged|charges?|fees?))/i;
+
+  const totalRe = new RegExp(`(?:total\\s+(?:amount\\s+|payment\\s+)?dues?|total\\s+balance\\s+due|new\\s+balance|amount\\s+payable)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
+  const minRe = new RegExp(`(?:minimum\\s+(?:amount\\s+|payment\\s+)?dues?|min\\.?\\s+(?:amt\\.?\\s+|payment\\s+)?dues?)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
   const dueRe = /(?:payment\s+due\s+date|due\s+date)\s*[:\-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+[A-Za-z]{3,9}[,\s]+\d{4})/i;
-  const feeRe = new RegExp(`(?:late\\s+fee|annual\\s+fee|fees?\\s*(?:&|and)?\\s*charges?|total\\s+fees?)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
-  const interestRe = new RegExp(`(?:finance\\s+charges?|interest\\s+charged|interest\\s+fees?)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
+  const feeRe = new RegExp(`(?:late\\s+(?:payment\\s+)?fee|annual\\s+(?:membership\\s+)?fee|fees?\\s*(?:&|and)?\\s*charges?|total\\s+fees?)\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
+  const interestRe = new RegExp(`(?:finance\\s+charges?|interest\\s+(?:charged|charges?|fees?))\\s*[:\\-]?\\s*${AMOUNT_CAPTURE}`, 'i');
   const periodRe = /(?:statement\s+period|billing\s+period|statement\s+date)\s*[:\-]?[^\n]{0,40}?(\d{4})-(\d{2})/i;
   const periodMonthRe = /(?:statement\s+period|billing\s+period|statement\s+date)\s*[:\-]?[^\n]{0,40}?\b([A-Za-z]{3,9})\s+(\d{4})\b/i;
+  const standaloneAmountRe = new RegExp(`^\\s*${AMOUNT_CAPTURE}\\s*$`, 'i');
+  const standaloneDateRe = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+[A-Za-z]{3,9}[,\s]+\d{4})\s*$/;
+
+  const recordAmount = (
+    field: 'totalDue' | 'minimumDue' | 'fees' | 'interest',
+    val: number,
+    pageNum: number,
+  ) => {
+    const current = field === 'totalDue' ? totalDueMinor : field === 'minimumDue' ? minimumDueMinor : field === 'fees' ? feesMinor : interestMinor;
+    if (current !== null && current !== val) {
+      conflicts.push(field);
+      return;
+    }
+    if (current === null) {
+      if (field === 'totalDue') totalDueMinor = val;
+      else if (field === 'minimumDue') minimumDueMinor = val;
+      else if (field === 'fees') feesMinor = val;
+      else interestMinor = val;
+      sourceHints[field] = pageNum;
+    }
+  };
 
   for (let i = 0; i < pages.length; i++) {
     const pageNum = i + 1;
-    const lines = pages[i].split(/\r?\n/);
-    for (const line of lines) {
+    const rawLines = pages[i].split(/\r?\n/);
+    const nonEmpty = rawLines.map((l) => l.trim()).filter(Boolean);
+    for (let j = 0; j < nonEmpty.length; j++) {
+      const line = nonEmpty[j];
+      const nextLine = j + 1 < nonEmpty.length ? nonEmpty[j + 1] : '';
+
       const mTotal = line.match(totalRe);
       if (mTotal) {
         const val = parseMinor(mTotal[1]);
-        if (val !== null) {
-          if (totalDueMinor !== null && totalDueMinor !== val) conflicts.push('totalDue');
-          else if (totalDueMinor === null) {
-            totalDueMinor = val;
-            sourceHints.totalDue = pageNum;
-          }
-        }
+        if (val !== null) recordAmount('totalDue', val, pageNum);
+      } else if (totalLabelRe.test(line) && !minLabelRe.test(line) && nextLine) {
+        const nextAmt = nextLine.match(standaloneAmountRe);
+        const val = nextAmt ? parseMinor(nextAmt[1]) : null;
+        if (val !== null) recordAmount('totalDue', val, pageNum);
       }
+
       const mMin = line.match(minRe);
       if (mMin) {
         const val = parseMinor(mMin[1]);
-        if (val !== null) {
-          if (minimumDueMinor !== null && minimumDueMinor !== val) conflicts.push('minimumDue');
-          else if (minimumDueMinor === null) {
-            minimumDueMinor = val;
-            sourceHints.minimumDue = pageNum;
-          }
-        }
+        if (val !== null) recordAmount('minimumDue', val, pageNum);
+      } else if (minLabelRe.test(line) && nextLine) {
+        const nextAmt = nextLine.match(standaloneAmountRe);
+        const val = nextAmt ? parseMinor(nextAmt[1]) : null;
+        if (val !== null) recordAmount('minimumDue', val, pageNum);
       }
+
       const mDue = line.match(dueRe);
-      if (mDue) {
-        const parsed = parseDateToken(mDue[1]);
+      let dueToken = mDue ? mDue[1] : null;
+      if (!dueToken && dueLabelRe.test(line) && nextLine) {
+        const nextDate = nextLine.match(standaloneDateRe);
+        dueToken = nextDate ? nextDate[1] : null;
+      }
+      if (dueToken) {
+        const parsed = parseDateToken(dueToken);
         if (parsed) {
           if (dueDate !== null && dueDate !== parsed) conflicts.push('dueDate');
           else if (dueDate === null) {
@@ -136,22 +176,27 @@ export function parseStatementPages(pages: readonly string[]): ParsedStatementDr
           }
         }
       }
+
       const mFee = line.match(feeRe);
       if (mFee) {
         const val = parseMinor(mFee[1]);
-        if (val !== null && feesMinor === null) {
-          feesMinor = val;
-          sourceHints.fees = pageNum;
-        }
+        if (val !== null) recordAmount('fees', val, pageNum);
+      } else if (feeLabelRe.test(line) && nextLine) {
+        const nextAmt = nextLine.match(standaloneAmountRe);
+        const val = nextAmt ? parseMinor(nextAmt[1]) : null;
+        if (val !== null) recordAmount('fees', val, pageNum);
       }
+
       const mInt = line.match(interestRe);
       if (mInt) {
         const val = parseMinor(mInt[1]);
-        if (val !== null && interestMinor === null) {
-          interestMinor = val;
-          sourceHints.interest = pageNum;
-        }
+        if (val !== null) recordAmount('interest', val, pageNum);
+      } else if (interestLabelRe.test(line) && nextLine) {
+        const nextAmt = nextLine.match(standaloneAmountRe);
+        const val = nextAmt ? parseMinor(nextAmt[1]) : null;
+        if (val !== null) recordAmount('interest', val, pageNum);
       }
+
       if (!period) {
         const pIso = line.match(periodRe);
         if (pIso) period = `${pIso[1]}-${pIso[2]}`;

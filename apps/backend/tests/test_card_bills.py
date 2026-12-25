@@ -20,10 +20,18 @@ def _review(**extra):
 
 
 def test_private_card_bill_review_strict_fields_isolation_and_deletion(client, asha, bala):
-    # Extra sensitive fields (pdf, password, raw_text, card_number) must be rejected with 422.
-    for forbidden in ("pdf", "password", "raw_text", "card_number", "cvv"):
+    # Extra sensitive fields (pdf, password, raw_text, card_number, cvv, transactions, statement_text) must be rejected with 422.
+    for forbidden in ("pdf", "password", "raw_text", "card_number", "cvv", "transactions", "statement_text"):
         bad = client.put("/api/v1/card-bill-reviews/rev-bad", json=_review(**{forbidden: "secret"}), headers=asha.headers)
         assert bad.status_code == 422, f"expected 422 for {forbidden}"
+
+    # Raw PDF bytes uploaded directly to card-bill-reviews must be rejected.
+    raw_pdf = client.put(
+        "/api/v1/card-bill-reviews/rev-pdf",
+        content=b"%PDF-1.7 fake statement bytes",
+        headers={**asha.headers, "Content-Type": "application/pdf"},
+    )
+    assert raw_pdf.status_code == 422
 
     saved = client.put("/api/v1/card-bill-reviews/rev-1", json=_review(), headers=asha.headers)
     assert saved.status_code == 200

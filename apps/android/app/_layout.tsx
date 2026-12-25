@@ -20,6 +20,7 @@ import { OSBridge } from "../components/os/OSBridge";
 import { ProviderGate } from "../components/paisa/AuthMethods";
 import { LockGate } from "../components/paisa/LockGate";
 import { Reminders } from "../components/paisa/Reminders";
+import { sweepStatementPdfCache } from "../lib/device/cardBill";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
 import { clearOutbox, exportTextFile } from "../lib/device/files";
 import { startModelAutoRetry } from "../lib/device/model";
@@ -129,6 +130,7 @@ export default function RootLayout() {
     startSync();
     void refreshFromServer();
     clearOutbox();
+    void sweepStatementPdfCache();
     const sub = AppState.addEventListener("change", (state) => state === "active" && run());
     return () => sub.remove();
   }, [hydrated, save.readFailed, save.unreadable]);
@@ -221,6 +223,7 @@ export default function RootLayout() {
                     <Stack.Screen name="recurring" options={pushed("Repeating expenses")} />
                     <Stack.Screen name="income" options={pushed("Income")} />
                     <Stack.Screen name="cards" options={pushed("Credit cards")} />
+                    <Stack.Screen name="card-bill" options={pushed("Statement review")} />
                   </Stack>
                 </ExpandHost>
                 {save.readFailed ? <SaveReadFailure /> : save.unreadable ? <SaveRecovery /> : null}

@@ -4,6 +4,7 @@ import { writeBackup } from '../backup/backup';
 import { hasBookRecords } from '../books';
 import { emptyDb } from '../db';
 import {
+  CARD_BILL_SYNC_UI_ENABLED,
   deleteBillReview,
   formatStatementSummary,
   liveBillReviews,
@@ -24,6 +25,10 @@ Purchases: 99,999.00
 `;
 
 describe('on-device credit card statement review', () => {
+  test('keeps bill-summary auto-sync UI disabled in the first PDF APK', () => {
+    expect(CARD_BILL_SYNC_UI_ENABLED).toBe(false);
+  });
+
   test('extracts exact totals, minimum, due date, zero fees and interest without inferring from purchases', () => {
     const parsed = parseStatementPages([SAMPLE_STATEMENT]);
     expect(parsed.totalDueMinor).toBe(1_240_000);
@@ -37,6 +42,35 @@ describe('on-device credit card statement review', () => {
     expect(parsed.sourceHints.totalDue).toBe(1);
   });
 
+  test('reads multi-line Indian issuer labels and detects cross-page conflicts', () => {
+    const page1 = `
+Statement Date: 2026-12-20
+Total Dues
+₹18,500.50
+Min. Payment Due
+Rs. 925.00
+Payment Due Date
+09/01/2027
+Late Payment Fee
+₹0.00
+Interest Charges
+₹210.00
+`;
+    const page2 = `
+Total Payment Due: ₹19,000.00
+`;
+    const parsed = parseStatementPages([page1, page2]);
+    expect(parsed.period).toBe('2026-12');
+    expect(parsed.totalDueMinor).toBe(1_850_050);
+    expect(parsed.minimumDueMinor).toBe(92_500);
+    expect(parsed.dueDate).toBe('2027-01-09');
+    expect(parsed.feesMinor).toBe(0);
+    expect(parsed.interestMinor).toBe(21_000);
+    expect(parsed.sourceHints.totalDue).toBe(1);
+    expect(parsed.sourceHints.dueDate).toBe(1);
+    expect(parsed.conflicts).toContain('totalDue');
+  });
+
   test('flags missing total due and never substitutes minimum due or purchases', () => {
     const parsed = parseStatementPages(['Purchases: 5000.00\nMinimum Amount Due: ₹250.00\nDue Date: 2027-01-15']);
     expect(parsed.totalDueMinor).toBeNull();
@@ -44,7 +78,7 @@ describe('on-device credit card statement review', () => {
     expect(parsed.incomplete).toBe(true);
   });
 
-  test('saves reviews separately from expenses, requires explicit replace, and excludes from backups', async () => {
+  test('saves only structured fields separately from expenses, requires explicit replace with local sync off, and excludes from backups', async () => {
     const base = emptyDb('user-a');
     const review: CardBillReview = {
       id: 'rev-1',
@@ -67,7 +101,23 @@ describe('on-device credit card statement review', () => {
     expect(saved.db.expenses).toEqual([]);
     expect(saved.db.settlements).toEqual([]);
 
-    // Same card and period requires explicit replacement choice.
+    const stored = liveBillReviews(saved.db)[0];
+    expect(Object.keys(stored).sort()).toEqual([
+      'cardId',
+      'currency',
+      'deletedAt',
+      'dueDate',
+      'feesMinor',
+      'id',
+      'interestMinor',
+      'minimumDueMinor',
+      'period',
+      'reviewedAt',
+      'totalDueMinor',
+      'updatedAt',
+    ]);
+
+    // Same card and period requires explicit replacement even with sync off.
     const dup = saveBillReview(saved.db, { ...review, id: 'rev-2', totalDueMinor: 1_300_000 });
     expect(dup.status).toBe('duplicate');
     expect(liveBillReviews(dup.db)[0].totalDueMinor).toBe(1_240_000);

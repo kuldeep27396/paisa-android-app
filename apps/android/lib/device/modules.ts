@@ -30,3 +30,13 @@ export const hasNotifications: boolean = !web && !!requireOptionalNativeModule("
 export const Audio: typeof AudioModule | null = !web && requireOptionalNativeModule("ExpoAudio") ? require("expo-audio") : null;
 export const Clipboard: typeof ClipboardModule | null = !web && requireOptionalNativeModule("ExpoClipboard") ? require("expo-clipboard") : null;
 export const TextExtractor: typeof TextExtractorModule | null = !web && requireOptionalNativeModule("ExpoTextExtractor") ? require("expo-text-extractor") : null;
+
+export interface PdfReaderNativeModule {
+  isSupported: boolean;
+  extractPages(uri: string, password: string | null): Promise<string[]>;
+}
+
+/** Optional local-only Android PDF decryption & text extraction module (never bundled on web/older shells). */
+export const PdfReader: PdfReaderNativeModule | null = !web
+  ? requireOptionalNativeModule<PdfReaderNativeModule>("PaisaPdfReader")
+  : null;

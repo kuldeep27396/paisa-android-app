@@ -1,0 +1,7 @@
+{
+  "name": "paisa-pdf-reader",
+  "platforms": ["android"],
+  "android": {
+    "modules": ["paisa.pdfreader.PaisaPdfReaderModule"]
+  }
+}
