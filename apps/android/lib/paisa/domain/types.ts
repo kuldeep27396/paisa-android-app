@@ -54,6 +54,8 @@ export interface Expense extends Timestamps {
   groupId: string;
   description: string;
   amountPaise: number;
+  /** Accounting currency recorded with this expense; missing on older books (falls back to book currency). */
+  currency?: string;
   payerPersonId: string;
   accountId: string | null;
   categoryId: string | null;
@@ -125,6 +127,8 @@ export interface Settlement extends Timestamps {
   fromPersonId: string;
   toPersonId: string;
   amountPaise: number;
+  /** Accounting currency recorded with this payment; missing on older books (falls back to book currency). */
+  currency?: string;
   date: string;
   note: string | null;
   /** Missing on payments saved before confirmation existed: those count as confirmed. */
@@ -160,6 +164,7 @@ export interface NewExpenseInput {
   groupId: string;
   description: string;
   amountPaise: number;
+  currency?: string;
   payerPersonId: string;
   accountId: string | null;
   categoryId: string | null;
@@ -179,6 +184,7 @@ export interface NewSettlementInput {
   fromPersonId: string;
   toPersonId: string;
   amountPaise: number;
+  currency?: string;
   date: string;
   note: string | null;
   status?: SettlementStatus;

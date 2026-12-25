@@ -153,6 +153,8 @@ export const HI: Dictionary = {
     "Set up a fingerprint or screen lock in the phone's settings first.": 'पहले फ़ोन की सेटिंग्स में फ़िंगरप्रिंट या स्क्रीन लॉक लगाएँ।',
     Privacy: 'गोपनीयता', 'Everything you enter is kept only on this phone. There is no account, no server and no tracking.': 'आप जो भी लिखते हैं वह सिर्फ़ इसी फ़ोन में रहता है। कोई अकाउंट नहीं, कोई सर्वर नहीं, कोई ट्रैकिंग नहीं।',
     'Names, descriptions and anything you typed stay as you wrote them.': 'नाम, ब्योरे और जो भी आपने लिखा है, वैसा ही रहेगा।',
+    'Currency cannot be changed after adding expenses, payments, income, or budgets.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती।',
+    'Currency cannot be changed after adding expenses, payments, income, or budgets. Existing amounts stay in {currency}.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती। पुरानी रक़में {currency} में ही रहेंगी।',
     'Not available': 'उपलब्ध नहीं', 'On this phone': 'इस फ़ोन में', Downloading: 'डाउनलोड हो रहा है', 'Not downloaded': 'डाउनलोड नहीं हुआ',
     'Paisa is locked': 'Paisa लॉक है', Unlock: 'खोलें',
 

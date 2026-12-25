@@ -55,7 +55,7 @@ export function syncEntities(db: Db): SyncEntity[] {
 }
 
 function buildEntities(db: Db): SyncEntity[] {
-  const currency = db.settings.currencyCode;
+  const defaultCurrency = db.settings.currencyCode;
   const make = (collection: Collection, id: string, deleted: boolean, body: Record<string, unknown>): SyncEntity => {
     const full = { id, ...body, deleted };
     return { key: `${collection}:${id}`, collection, id, deleted, body: full, version: mark(JSON.stringify(full)) };
@@ -72,7 +72,7 @@ function buildEntities(db: Db): SyncEntity[] {
       trip_start_date: g.tripStart ?? null, trip_end_date: g.tripEnd ?? null, updated_at: g.updatedAt,
     })),
     ...db.expenses.map((e) => make('expenses', e.id, !!e.deletedAt, {
-      group_id: solo.has(e.groupId) ? null : e.groupId, title: e.description, amount_minor: e.amountPaise, currency,
+      group_id: solo.has(e.groupId) ? null : e.groupId, title: e.description, amount_minor: e.amountPaise, currency: e.currency ?? defaultCurrency,
       payer_id: e.payerPersonId, split_method: e.splitType === 'percent' ? 'percentage' : e.splitType,
       shares: e.shares.map((s) => ({ member_id: s.personId, owed_minor: s.owedPaise, split_value: s.splitValue })),
       date: e.date, note: e.note, source: e.createdBy,
@@ -81,7 +81,7 @@ function buildEntities(db: Db): SyncEntity[] {
       updated_at: e.updatedAt,
     })),
     ...db.settlements.map((s) => make('settlements', s.id, !!s.deletedAt, {
-      group_id: s.groupId, from_id: s.fromPersonId, to_id: s.toPersonId, amount_minor: s.amountPaise, currency,
+      group_id: s.groupId, from_id: s.fromPersonId, to_id: s.toPersonId, amount_minor: s.amountPaise, currency: s.currency ?? defaultCurrency,
       status: s.status === 'pending' ? 'PENDING_CONFIRMATION' : s.status === 'rejected' ? 'NOT_RECEIVED' : 'CONFIRMED',
       utr: s.utr ?? null, date: s.date, note: s.note, updated_at: s.updatedAt,
     })),

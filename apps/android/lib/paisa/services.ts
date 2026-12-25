@@ -1,3 +1,4 @@
+import { canChangeCurrency } from './books';
 import { computeFriendTotals, computeGroupBalances, simplifyDebts, type GroupBalances } from './domain/ledger';
 import { CURRENCIES, INR, formatPaise, isValidAmountMinor, type CurrencyFormat } from './domain/money';
 import { computeShares } from './domain/splits';
@@ -104,6 +105,9 @@ export function completeOnboarding(db: Db, name: string): Db {
 }
 
 export function updateSettings(db: Db, patch: Partial<AppSettings>): Db {
+  if (patch.currencyCode !== undefined && patch.currencyCode !== db.settings.currencyCode && !canChangeCurrency(db)) {
+    throw new RuleError('Currency cannot be changed after adding expenses, payments, income, or budgets.');
+  }
   return { ...db, settings: { ...db.settings, ...patch } };
 }
 
@@ -254,6 +258,7 @@ export function createExpense(db: Db, input: NewExpenseInput): { db: Db; expense
   const id = uuid();
   const expense: ExpenseWithShares = {
     id, groupId: input.groupId, description: input.description.trim(), amountPaise: input.amountPaise,
+    currency: input.currency ?? db.settings.currencyCode,
     payerPersonId: input.payerPersonId, accountId: input.accountId, categoryId: input.categoryId, date: input.date,
     splitType: input.split.type, note: input.note?.trim() || null, createdBy: input.createdBy,
     recurringId: input.recurringId ?? null, receipt: input.receipt ?? null, items: input.items ?? null, ...stamps(),
@@ -292,7 +297,7 @@ export function createSettlement(db: Db, input: NewSettlementInput): { db: Db; s
   if (!isValidIsoDate(input.date)) throw new RuleError('Pick a valid date');
   const memberIds = new Set(groupMembers(db, input.groupId).map((person) => person.id));
   if (!memberIds.has(input.fromPersonId) || !memberIds.has(input.toPersonId)) throw new RuleError('Both people have to be in this group');
-  const settlement: Settlement = { id: uuid(), ...input, note: input.note?.trim() || null, status: input.status ?? 'confirmed', ...stamps() };
+  const settlement: Settlement = { id: uuid(), ...input, currency: input.currency ?? db.settings.currencyCode, note: input.note?.trim() || null, status: input.status ?? 'confirmed', ...stamps() };
   return { db: { ...db, settlements: [...db.settlements, settlement] }, settlement };
 }
 

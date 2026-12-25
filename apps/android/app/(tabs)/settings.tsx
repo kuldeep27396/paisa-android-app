@@ -17,6 +17,7 @@ import { askForReminders, remindersSupported } from "@/lib/device/notify";
 import { recurringList } from "@/lib/paisa/extras";
 import { engineAvailable, useModelStatus } from "@/lib/device/model";
 import { readable } from "@/lib/layout";
+import { canChangeCurrency } from "@/lib/paisa/books";
 import type { ThemeChoice } from "@/lib/paisa/db";
 import { CURRENCIES } from "@/lib/paisa/domain/money";
 import * as svc from "@/lib/paisa/services";
@@ -355,14 +356,20 @@ export default function Settings() {
       </Sheet>
 
       <Sheet open={sheet === "currency"} onClose={() => setSheet(null)} title="Currency">
-        <View>
-          {CURRENCIES.map((option) =>
-            choice(`${option.code}  ${option.symbol.trim()}`, option.code === currency.code, () => {
-              act((d) => svc.updateSettings(d, { currencyCode: option.code }));
-              setSheet(null);
-            }),
-          )}
-        </View>
+        {canChangeCurrency(db) ? (
+          <View>
+            {CURRENCIES.map((option) =>
+              choice(`${option.code}  ${option.symbol.trim()}`, option.code === currency.code, () => {
+                act((d) => svc.updateSettings(d, { currencyCode: option.code }));
+                setSheet(null);
+              }),
+            )}
+          </View>
+        ) : (
+          <Text className="text-[15px] leading-[22px] text-muted-foreground">
+            Currency cannot be changed after adding expenses, payments, income, or budgets. Existing amounts stay in {currency.code}.
+          </Text>
+        )}
       </Sheet>
 
       <Sheet open={sheet === "group"} onClose={() => setSheet(null)} title="Default group">

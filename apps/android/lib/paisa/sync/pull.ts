@@ -83,6 +83,8 @@ export interface MergeResult {
 const SPLITS: Record<string, SplitType> = { equal: 'equal', exact: 'exact', percentage: 'percent', percent: 'percent', shares: 'shares' };
 const SOURCES: readonly ExpenseSource[] = ['manual', 'voice', 'receipt', 'chat', 'import', 'recurring'];
 const STATUSES: Record<string, SettlementStatus> = { PENDING_CONFIRMATION: 'pending', NOT_RECEIVED: 'rejected', CONFIRMED: 'confirmed' };
+const currencyCode = (value: unknown): string | null =>
+  typeof value === 'string' && /^[A-Z]{3}$/.test(value.trim().toUpperCase()) ? value.trim().toUpperCase() : null;
 
 /**
  * Writes a page from the server into the book.
@@ -193,8 +195,11 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     const payerId = local(pulled.payer_id);
     const owed = (pulled.shares ?? []).map((share) => ({ personId: local(share.member_id), owedPaise: share.owed_minor, splitValue: share.split_value ?? 0 }));
     const splitType = SPLITS[pulled.split_method];
+    const incomingCurrency = currencyCode(pulled.currency) ?? existing?.currency ?? next.settings.currencyCode;
+    const currencyMatches = incomingCurrency === (existing?.currency ?? next.settings.currencyCode);
     const sound =
       !!groupId && next.groups.some((g) => g.id === groupId) && isValidAmountMinor(pulled.amount_minor) && isValidIsoDate(pulled.date) && !!splitType &&
+      currencyMatches &&
       members.has(payerId) && owed.length > 0 && owed.every((share) => members.has(share.personId) && isValidShareMinor(share.owedPaise)) &&
       owed.reduce((sum, share) => sum + share.owedPaise, 0) === pulled.amount_minor;
     if (!sound || !groupId || !splitType) {
@@ -232,6 +237,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
       // What only this phone knows (the way it was paid, the bill photo, the repeat it came from) stays as it is.
       accountId: existing?.accountId ?? null, recurringId: existing?.recurringId ?? null, receipt: existing?.receipt ?? null, createdAt: existing?.createdAt ?? pulled.updated_at,
       id: pulled.id, groupId, description: (typeof pulled.title === 'string' && pulled.title.trim()) || existing?.description || 'Expense', amountPaise: pulled.amount_minor,
+      currency: incomingCurrency,
       payerPersonId: payerId, categoryId, date: pulled.date, splitType, note: pulled.note?.trim() || null, createdBy: source, items,
       updatedAt: pulled.updated_at, deletedAt: null, shares,
     };
@@ -257,12 +263,15 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     const fromId = local(pulled.from_id);
     const toId = local(pulled.to_id);
     const status = STATUSES[pulled.status];
-    if (!status || !members.has(fromId) || !members.has(toId) || fromId === toId || !isValidAmountMinor(pulled.amount_minor) || !isValidIsoDate(pulled.date)) {
+    const incomingCurrency = currencyCode(pulled.currency) ?? existing?.currency ?? next.settings.currencyCode;
+    const currencyMatches = incomingCurrency === (existing?.currency ?? next.settings.currencyCode);
+    if (!status || !currencyMatches || !members.has(fromId) || !members.has(toId) || fromId === toId || !isValidAmountMinor(pulled.amount_minor) || !isValidIsoDate(pulled.date)) {
       refused++;
       continue;
     }
     const settlement: Settlement = {
-      createdAt: existing?.createdAt ?? pulled.updated_at, id: pulled.id, groupId, fromPersonId: fromId, toPersonId: toId, amountPaise: pulled.amount_minor, date: pulled.date,
+      createdAt: existing?.createdAt ?? pulled.updated_at, id: pulled.id, groupId, fromPersonId: fromId, toPersonId: toId, amountPaise: pulled.amount_minor,
+      currency: incomingCurrency, date: pulled.date,
       note: pulled.note ?? null, status,
       // The server only holds a waiting payment once the payer has said it was made.
       payerSaidPaid: status === 'pending' ? (existing?.payerSaidPaid ?? true) : (existing?.payerSaidPaid ?? false),

@@ -38,7 +38,21 @@ export function hasBookRecords(db: Db): boolean {
   );
 }
 
-const DEVICE_PREFS = ['theme', 'language', 'currencyCode', 'appLock', 'wifiOnly', 'aiModelDisabled', 'remindOwed', 'monthSummary'] as const;
+/** True when the book has no monetary records, budgets, income, recurring rules or pending financial edits. */
+export function canChangeCurrency(db: Db): boolean {
+  const synced = db.sync?.synced ?? {};
+  const hasExpense = db.expenses.some((e) => !e.deletedAt || `expenses:${e.id}` in synced);
+  const hasSettlement = db.settlements.some((s) => !s.deletedAt || `settlements:${s.id}` in synced);
+  return (
+    !hasExpense &&
+    !hasSettlement &&
+    db.incomes.length === 0 &&
+    db.recurring.length === 0 &&
+    db.budgets.length === 0
+  );
+}
+
+const DEVICE_PREFS = ['theme', 'language', 'appLock', 'wifiOnly', 'aiModelDisabled', 'remindOwed', 'monthSummary'] as const;
 
 /** An empty book for an owner. Phone preferences (appearance, language) carry over; records never do. */
 export function freshBook(owner: string, prefsFrom?: Db): Db {
