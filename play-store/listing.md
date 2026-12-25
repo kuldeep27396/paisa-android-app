@@ -14,13 +14,13 @@ Paisa: Split Bills & Budgets
 Split bills with friends, settle by UPI and track your spending in rupees.
 ```
 
-## Full description (3,254 of 4,000 characters)
+## Full description (3,157 of 4,000 characters)
 
 ```
 Paisa is an expense tracker and bill splitter for India. Split bills with flatmates, friends and family, track your own spending against monthly budgets, and see who owes whom in rupees. It works on your phone straight away with no sign-up. Create an account when you want friends to share groups with you. There are no ads.
 
 Add an expense in seconds
-Type or say it the way you would to a friend, in English or Hinglish: "200 petrol yesterday" or "dinner 1800 split with Rohan". Or say the whole split in one go: "I paid 1200 for dinner, split between Rohan and Priya". The draft fills in on screen as you speak, and your voice is turned into text on your phone. You can also photograph a bill. Paisa fills in the amount, date and people as a draft, and nothing is saved until you have checked and confirmed it.
+Type or say it the way you would to a friend, in English or Hinglish: "200 petrol yesterday" or "dinner 1800 split with Rohan". Or say the whole split in one go: "I paid 1200 for dinner, split between Rohan and Priya". On phones with speech input, the draft fills in on screen as you speak, and your voice is turned into text on your phone. Nothing is saved until you have checked and confirmed it.
 
 Split bills your way
 Create groups for a flat, a trip or an office lunch. Split equally, by exact amounts, by percentage or by shares. Balances are always worked out from the expenses themselves, so the totals add up to the last paisa. Record a payment when someone settles up. Split a restaurant bill item by item, with tax and tip shared fairly. Mark a group as a trip to see its dates and what it cost each person.
@@ -50,7 +50,7 @@ Your data, your choice
 - Export your data as a CSV file at any time
 - Delete your account and its data from Settings
 - Optional fingerprint or screen lock when the app opens
-- Backup to a file protected with your own passphrase, or daily to your own Google Drive
+- Backup to a file protected with your own passphrase
 - Optional reminders are planned on your phone
 - English and Hindi
 ```

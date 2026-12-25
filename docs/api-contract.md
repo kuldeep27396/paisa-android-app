@@ -1,10 +1,12 @@
-# Paisa — what the app expects from the FastAPI server (v2, 24 Dec 2026)
+# Paisa — what the app expects from the FastAPI server (v5, 25 Dec 2026)
 
 This is the contract the phone app (`apps/android/services/api.ts`) and the website (`src/services/api.ts`) speak. Build the server to it and the app works without code changes.
 
 The server is in `apps/backend/` in this repository. Where this contract leaves a choice open, `apps/backend/README.md` says which way the server went.
 
 **Changed in v2** (each is marked **v2** below): two-way pull sync, `refresh_token` and `POST /auth/refresh`, new fields on synced expenses and groups, `updated_at` on every synced record, `category` and `line_items` on the bill-photo draft, and a lookup answer with no `upi_vpa`.
+
+**Changed in v5 (25 Dec 2026)**: `terms_accepted_at` on the user, `POST /users/me/accept-terms`, and a `403` from sync, friend requests and invites until the terms are accepted; `POST /friends/block` and `/friends/unblock` for accepted friends; `POST /users/me/reports`; `GET /ai/capabilities`; the owner-only deletion/report queues under `/api/v1/admin` (not used by the app); and `429` ceilings on sign-up, lookup, friend requests, invites, reports and website deletion requests. All additive: older clients keep working, except that syncing waits for terms acceptance.
 
 ## Switching the app from demo mode to your server
 - Phone app and website: the server's address is `SERVER_ADDRESS` in `apps/android/services/config.ts` and in `src/lib/site.ts` (https, no trailing slash; today `https://paisa-server.vercel.app`). `EXPO_PUBLIC_API_BASE_URL` and `VITE_API_BASE_URL` win over it.
@@ -18,15 +20,15 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 - Times are ISO-8601 UTC strings (`2026-12-24T13:05:00.000Z`); days are `YYYY-MM-DD`.
 - `Authorization: Bearer <access_token>` on every request after sign-in.
 - Every write (`POST`, `PUT`, `PATCH`, `DELETE`) carries a client-made UUIDv7 in the `Idempotency-Key` header and as `idempotency_key` in the body (or as a form field on uploads). The same key means the same write: apply it once and answer the same way again. **A request retried after a token refresh carries the same key.**
-- Errors: `401` access token missing or expired, `404` not found, `409` already done, `400`/`422` not accepted, anything else is shown as a server problem. For `400`, `409` and `422` the app shows `detail` when it is a plain string, so write it for the person using the app.
+- Errors: `401` access token missing or expired, `403` terms not yet accepted (**v5**, with `detail`), `404` not found, `409` already done, `400`/`422` not accepted, `429` too many tries (with `detail`), anything else is shown as a server problem. For `400`, `403`, `409`, `422` and `429` the app shows `detail` when it is a plain string, so write it for the person using the app.
 - The server holds the AI keys. The app never has them.
 
 ## Sign-in
 | Method and path | Body | Answer |
 |---|---|---|
-| `POST /api/v1/auth/signup` | `email`, `password`, `display_name` | **v2** `{ access_token, refresh_token, user }` |
+| `POST /api/v1/auth/signup` | `email`, `password`, `display_name`, **v5** `terms_accepted` (true when the person ticked the box) | **v2** `{ access_token, refresh_token, user }` |
 | `POST /api/v1/auth/login` | `email`, `password` | **v2** `{ access_token, refresh_token, user }` |
-| `POST /api/v1/auth/google` | `id_token` (Google's ID token from the phone) | **v2** `{ access_token, refresh_token, user }` |
+| `POST /api/v1/auth/google` | `id_token` (Google's ID token from the phone), **v5** `terms_accepted` | **v2** `{ access_token, refresh_token, user }` |
 | **v2** `POST /api/v1/auth/refresh` | `refresh_token` (no `Authorization` header, no idempotency key) | `{ access_token, refresh_token }` |
 | `POST /api/v1/auth/logout` | **v2** `refresh_token` (so you can end it) | `204` |
 | `POST /api/v1/auth/reauth` | `password` or `id_token` | `{ reauth_token }`, short-lived |
@@ -39,7 +41,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 
 **v4 (24 Dec, night):** the two email-verification rows above. `email_verified` is true once the person opened the link in a confirmation email; Google sign-in confirms its address on the spot. A false value never blocks sign-in.
 
-`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified }` with `provider` `"email"` or `"google"`.
+`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at }` with `provider` `"email"` or `"google"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have.
 
 ### Silent token refresh (v2)
 - The phone keeps `access_token` and `refresh_token` together in its protected storage.
@@ -57,7 +59,9 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 | `GET /api/v1/users/me` | `user` |
 | `PATCH /api/v1/users/me` | `display_name`, `username` (3–30 of a–z, 0–9, `_`; `409` if taken), `upi_vpa`. Answer: `user` |
 | `GET /api/v1/users/me/export` | `text/csv` |
-| `DELETE /api/v1/users/me/ai-history` | Removes anything kept from bill and screenshot reading. `204` |
+| `POST /api/v1/users/me/accept-terms` | **v5:** records terms acceptance (idempotent). Answer: `user` | 
+| `POST /api/v1/users/me/reports` | **v5:** `target_user_id` (or null), `kind` (`user`\|`expense`\|`settlement`\|`group`), `reference_id` (or null), `details` (or null). `201 { received, id }`; `429` over the daily limit |
+| `DELETE /api/v1/users/me/ai-history` | Removes anything kept from bill and screenshot reading (voice is read on the phone and never sent). `204` |
 | `DELETE /api/v1/users/me` | Needs the `X-Reauth-Token` header. Hard-delete name, email, username, UPI ID, personal expenses, friends, invites, media. In shared groups keep the records and show the person as "Deleted user". `204` |
 
 `upi_vpa` may be returned only to accepted friends and people in a group with the person.
@@ -65,7 +69,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 ## Sync
 
 ### Sending the phone's records (push)
-`PUT /api/v1/sync/{collection}/{id}` with the record as the body. `collection` is `people`, `groups`, `expenses` or `settlements`. The phone sends them in that order, one at a time. `"deleted": true` means the record was deleted on the phone. Every body also carries `id` and `idempotency_key`.
+`PUT /api/v1/sync/{collection}/{id}` with the record as the body. `collection` is `people`, `groups`, `expenses` or `settlements`. The phone sends them in that order, one at a time. `"deleted": true` means the record was deleted on the phone. Every body also carries `id` and `idempotency_key`. **v5:** the caller must have accepted the terms, or the push answers `403` with `detail` (the records stay drafts on the phone).
 
 **v2: every record now carries `updated_at`**, the time it last changed on the phone.
 
@@ -128,6 +132,7 @@ Both are `multipart/form-data` uploads. Discard the file as soon as it has been 
 
 | Method and path | Form fields | Answer |
 |---|---|---|
+| `GET /api/v1/ai/capabilities` | — (no sign-in needed) | **v5** `{ receipt_reading, screenshot_reading }`: whether reading is switched on, so the app can say so before asking for a photo |
 | `POST /api/v1/ai/parse-receipt` | `image` (jpeg), `group_id` | draft |
 | `POST /api/v1/ai/parse-upi-screenshot` | `image` (jpeg) | `{ amount_minor, utr }`, either may be null; `utr` is 12 digits |
 | `POST /api/v1/ai/parse-voice` | `audio` (m4a), `group_id`, `member_names` (JSON list) | draft. **Not called by the app**: speech is read on the phone. Kept in the typed layer in case you want it later |
@@ -147,6 +152,8 @@ A draft is `{ title, amount_minor, currency, payer, split_method, participants, 
 | `POST /api/v1/friends/requests` | `user_id` → `{ id, user, created_at }`. **v2** `user` is a `LookupUser` |
 | `POST /api/v1/friends/requests/{id}/accept` \| `decline` \| `block` | `{ friend }`: the full friend object with `upi_vpa` when accepted, otherwise `null` |
 | `DELETE /api/v1/friends/requests/{id}` | Cancel a request I sent |
+| `POST /api/v1/friends/block` | **v5:** `user_id` → `{ blocked: true }`. Blocks an accepted friend or anyone else: no new requests or invites either way, lookups hide them, a blocked person's invite claim is refused. Shared records and balances stay as recorded |
+| `POST /api/v1/friends/unblock` | **v5:** `user_id` → `{ blocked: false }`. Only the person who blocked can lift it; otherwise `404` |
 
 **v2 `LookupUser` is `{ user_id, display_name, username }` and has no `upi_vpa`.** A UPI ID is only ever sent for an accepted friend (`GET /friends`, the answer to `accept`, an invite claim) or a person in a group with the caller (pull). If a lookup or a request does send `upi_vpa`, the app drops it.
 
@@ -172,5 +179,16 @@ Opening an invite link straight in the app needs Android App Links: see `docs/an
 - **v4:** `POST /api/v1/card-offers/suggestions` taking `{ bank, name, base_percent, percents }`; signed in, `204`. The phone offers a card the person typed in, once per card, with name and rates only. Rates are cleaned on the server (unknown kinds and rates equal to the base are dropped); `429` over the per-day limit. Suggestions wait for a person's review before they join the list.
 
 ## Website only
-- `POST /api/v1/account-deletion-requests` with `email`, `username`, `reason`, no sign-in. Until the website has a server address, the page hands the request over to email instead.
+- `POST /api/v1/account-deletion-requests` with `email`, `username`, `reason`, no sign-in. **v5:** only recorded — the owner confirms identity with the requester, then fulfils it (below). `429` after 3 requests for one address in an hour. Until the website has a server address, the page hands the request over to email instead.
 - **v2** The website's API layer has the same `POST /auth/refresh` and single retry on `401`. No page signs anyone in today, so it holds no tokens; it is there for when one does.
+
+## Owner only (v5)
+`X-Admin-Token: <ADMIN_TOKEN>` header. When `ADMIN_TOKEN` is not set on the server, every one of these answers `404`. The app never calls them. The working process is in `docs/beta-operations.md`.
+
+| Method and path | Notes |
+|---|---|
+| `GET /api/v1/admin/deletion-requests?status=pending` | The website deletion queue |
+| `POST /api/v1/admin/deletion-requests/{id}/fulfill` | Deletes the named account with the same rules as `DELETE /users/me`; `409` when the username on the request does not match |
+| `POST /api/v1/admin/deletion-requests/{id}/reject` | Marks the request rejected; nothing is deleted |
+| `GET /api/v1/admin/reports?status=pending` | Reports waiting for review |
+| `POST /api/v1/admin/reports/{id}/resolve` | `{ action: "blocked" \| "dismissed" }`; blocking sets the block between reporter and reported person |

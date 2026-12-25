@@ -1,0 +1,235 @@
+name: Android Play bundle
+
+# Builds the signed release bundle (.aab) for Google Play on GitHub's machines.
+# Run it by hand (workflow_dispatch) with the next version code. It refuses to build without the
+# owner's upload-key secrets — there is no debug-key fallback. See docs/beta-operations.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Android version code (higher than every build uploaded to Play so far; currently 2 in app.json)"
+        required: true
+        type: string
+      version_name:
+        description: "Version name shown to users (leave empty to keep app.json's)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      VERSION_CODE: ${{ inputs.version_code }}
+      VERSION_NAME: ${{ inputs.version_name }}
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the upload key secrets are set
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+        run: |
+          missing=0
+          for name in PLAY_UPLOAD_KEYSTORE_BASE64 PLAY_UPLOAD_KEY_ALIAS PLAY_UPLOAD_KEY_PASSWORD PLAY_UPLOAD_STORE_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Secret $name is not set. Add the owner's upload key secrets (see docs/beta-operations.md)."; missing=1; fi
+          done
+          exit $missing
+
+      # The native AI model plus the Android toolchain need more room than the runner starts with.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker system prune --all --force >/dev/null 2>&1 || true
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images" "$ANDROID_HOME/sources" "$ANDROID_HOME/cmake"
+          sudo apt-get clean
+          df -h / | tail -1
+
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Put the version code and name in app.json
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path("app.json")
+          config = json.loads(path.read_text())
+          android = config["expo"]["android"]
+          android["versionCode"] = int(os.environ["VERSION_CODE"])
+          if os.environ.get("VERSION_NAME"):
+              config["expo"]["version"] = os.environ["VERSION_NAME"]
+          path.write_text(json.dumps(config, indent=2) + "\n")
+          PY
+
+      - name: Write the native project from app.json
+        run: bunx expo prebuild --platform android --no-install --non-interactive
+
+      - name: Check the target API level is 36 or higher
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          text = pathlib.Path("android/app/build.gradle").read_text()
+          match = re.search(r"targetSdkVersion\s*=?\s*(\d+)", text)
+          level = int(match.group(1)) if match else 0
+          print(f"targetSdkVersion: {level}")
+          assert level >= 36, f"Play needs target API 36 or higher; the project targets {level}"
+          PY
+
+      - name: Sign the release with the upload key
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          keystore = pathlib.Path(os.environ["RUNNER_TEMP"]) / "paisa-upload.jks"
+          keystore.write_bytes(base64.b64decode(os.environ["PLAY_UPLOAD_KEYSTORE_BASE64"]))
+          keystore.chmod(0o600)
+          props = pathlib.Path("android/keystore.properties")
+          def esc(value):
+              return value.replace("\\", "\\\\")
+          props.write_text(
+              f"storeFile={keystore}\n"
+              f"storePassword={esc(os.environ['PLAY_UPLOAD_STORE_PASSWORD'])}\n"
+              f"keyAlias={esc(os.environ['PLAY_UPLOAD_KEY_ALIAS'])}\n"
+              f"keyPassword={esc(os.environ['PLAY_UPLOAD_KEY_PASSWORD'])}\n"
+          )
+          gradle = pathlib.Path("android/app/build.gradle")
+          text = gradle.read_text()
+          loader = (
+              "\n    def keystorePropertiesFile = rootProject.file(\"keystore.properties\")\n"
+              "    def keystoreProperties = new java.util.Properties()\n"
+              "    if (keystorePropertiesFile.exists()) { keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }\n"
+          )
+          assert "\nandroid {" in text
+          text = text.replace("\nandroid {", loader + "\nandroid {", 1)
+          release = (
+              "\n        release {\n"
+              "            storeFile file(keystoreProperties['storeFile'])\n"
+              "            storePassword keystoreProperties['storePassword']\n"
+              "            keyAlias keystoreProperties['keyAlias']\n"
+              "            keyPassword keystoreProperties['keyPassword']\n"
+              "        }"
+          )
+          match = re.search(r"\n(\s*)debug \{", text)
+          assert match, "debug signing config not found"
+          text = text[:match.start()] + release + text[match.start():]
+          # Only the release build type may sign with the upload key (the debug block comes first).
+          release_block = re.search(r"\n\s*release \{", text)
+          assert release_block, "release build type not found"
+          at = text.find("signingConfig signingConfigs.debug", release_block.start())
+          assert at != -1, "release signing config not found"
+          text = text[:at] + "signingConfig signingConfigs.release" + text[at + len("signingConfig signingConfigs.debug"):]
+          gradle.write_text(text)
+          PY
+
+      - name: Build the release bundle
+        working-directory: apps/android/android
+        # Only the two architectures phones have: the on-device AI model is compiled once per architecture.
+        run: ./gradlew bundleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon --stacktrace
+
+      - name: Validate the bundle and its signature
+        env:
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.0/bundletool-all-1.18.0.jar
+          AAB=$(ls android/app/build/outputs/bundle/release/*.aab | head -1)
+          echo "Bundle: $AAB"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
+          KEYSTORE="$RUNNER_TEMP/paisa-upload.jks"
+          printf %s "$PLAY_UPLOAD_STORE_PASSWORD" > "$RUNNER_TEMP/store-pass.txt"
+          printf %s "$PLAY_UPLOAD_KEY_PASSWORD" > "$RUNNER_TEMP/key-pass.txt"
+          chmod 600 "$RUNNER_TEMP/store-pass.txt" "$RUNNER_TEMP/key-pass.txt"
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks \
+            --bundle="$AAB" --output="$RUNNER_TEMP/app.apks" \
+            --ks="$KEYSTORE" --ks-pass=file:"$RUNNER_TEMP/store-pass.txt" \
+            --ks-key-alias="$PLAY_UPLOAD_KEY_ALIAS" --key-pass=file:"$RUNNER_TEMP/key-pass.txt"
+          mkdir -p "$RUNNER_TEMP/apks-out"
+          unzip -o -q "$RUNNER_TEMP/app.apks" base.apk -d "$RUNNER_TEMP/apks-out"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            yes | sdkmanager "build-tools;35.0.0" >/dev/null
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/apks-out/base.apk"
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort | tail -1)
+          if [ -n "$ZIPALIGN" ]; then "$ZIPALIGN" -c -P 16 -v 4 "$RUNNER_TEMP/apks-out/base.apk" >/dev/null && echo "zipalign: 16 KB pages OK" || echo "::warning::zipalign 16 KB check could not run or did not pass (the ELF check below is authoritative)"; fi
+
+      - name: Check native libraries are 16 KB page aligned
+        run: |
+          python3 - <<'PY'
+          import glob, struct, zipfile
+          aab = sorted(glob.glob("android/app/build/outputs/bundle/release/*.aab"))[0]
+          problems = []
+          checked = 0
+          with zipfile.ZipFile(aab) as bundle:
+              for name in bundle.namelist():
+                  if not name.endswith(".so"):
+                      continue
+                  data = bundle.read(name)[:4096]
+                  if data[:4] != b"\x7fELF" or data[4] != 2:
+                      continue
+                  phoff, = struct.unpack_from("<Q", data, 0x20)
+                  phentsize, phnum = struct.unpack_from("<HH", data, 0x36)
+                  with zipfile.ZipFile(aab) as again:
+                      full = again.read(name)
+                  aligns = []
+                  for i in range(phnum):
+                      off = phoff + i * phentsize
+                      p_type, = struct.unpack_from("<I", full, off)
+                      p_align, = struct.unpack_from("<Q", full, off + 48)
+                      if p_type == 1 and p_align:
+                          aligns.append(p_align)
+                  checked += 1
+                  if aligns and min(aligns) < 16384:
+                      problems.append(f"{name}: LOAD alignment {min(aligns)}")
+          print(f"checked {checked} native libraries")
+          assert checked > 0, "no ELF64 native libraries found in the bundle"
+          assert not problems, "not 16 KB aligned: " + "; ".join(problems)
+          PY
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: paisa-play-bundle
+          path: apps/android/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep release symbols and mapping
+        uses: actions/upload-artifact@v7
+        with:
+          name: paisa-play-symbols
+          path: |
+            apps/android/android/app/build/outputs/mapping/release/mapping.txt
+            apps/android/android/**/native-debug-symbols.zip
+          if-no-files-found: ignore
+          retention-days: 30

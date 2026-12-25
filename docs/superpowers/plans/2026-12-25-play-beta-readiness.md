@@ -1,6 +1,6 @@
 # Play Beta Readiness Plan
 
-> **Status:** Proposed on 25 December 2026; implementation has not started.
+> **Status:** Proposed on 25 December 2026. Repository implementation landed on 25 December 2026 (per-account books, durable saves, terms/report/block/rate safeguards, owner deletion/report queues, CI incl. PostgreSQL + migrations, Play bundle workflow, honest availability/feedback UX, Play-material and operations docs). Still open and marked below: real-device validation and every owner input (Play signing/secrets, Google SHA-1s and client ID, SMTP, hosted photo reader, Hindi review, reviewer account, tester recruitment). The production API/DB smoke (package 0, server half) passed 33/33; see `docs/beta-test-results.md`.
 > **For agentic workers:** Use `executing-plans` after the owner approves this scope. Complete and verify one work package at a time. Delegate only when explicitly requested.
 
 **Goal:** Ship a trustworthy Paisa build through Google Play internal testing, then a closed beta, with every connected app/server/database feature working end to end.
@@ -79,10 +79,10 @@ Use the current debug-key artifact only as a development build with controlled d
 **Files:** `apps/android/lib/session.ts`, `apps/android/lib/sync.ts`, `apps/android/lib/paisa/store.ts`, `apps/android/lib/paisa/db.ts`, `apps/android/lib/paisa/sync/`, `apps/android/app/sign-in.tsx`, `apps/android/app/profile.tsx`, and rule/lifecycle tests beside the affected rules.
 
 - [ ] Write a regression for account A → sign out → account B on the same phone, including pending edits.
-- [ ] Persist book ownership independently of the current session. Keep account books isolated and preserve the previous book when switching.
-- [ ] Handle the existing unbound book without deleting it or silently assigning it to a different person. Make guest-to-account attachment explicit.
-- [ ] Stop stale work from pushing or merging into the next session, including friend/payment refreshes and token-refresh callbacks.
-- [ ] Preserve the same account's cursor and pending writes across a normal logout/login where appropriate.
+- [x] Persist book ownership independently of the current session. Keep account books isolated and preserve the previous book when switching.
+- [x] Handle the existing unbound book without deleting it or silently assigning it to a different person. Make guest-to-account attachment explicit.
+- [x] Stop stale work from pushing or merging into the next session, including friend/payment refreshes and token-refresh callbacks.
+- [x] Preserve the same account's cursor and pending writes across a normal logout/login where appropriate.
 
 **Pass when:** A's records never appear in or upload to B; returning to A restores its book; guest data survives migration; switching during a delayed request causes no cross-account changes.
 
@@ -93,9 +93,9 @@ Use the current debug-key artifact only as a development build with controlled d
 **Files:** `apps/android/lib/paisa/store.ts`, existing storage/device helpers, `apps/android/app/_layout.tsx`, existing status UI, and focused persistence tests.
 
 - [ ] Reproduce failed writes, unreadable saved JSON, and overlapping saves with controlled storage failures.
-- [ ] Keep save ordering deterministic; retain the last good persisted book and unsaved state.
-- [ ] Show a visible save failure with retry. Never silently overwrite an unreadable original with an empty book.
-- [ ] Add a recover/export route for a damaged save using the existing backup facilities.
+- [x] Keep save ordering deterministic; retain the last good persisted book and unsaved state.
+- [x] Show a visible save failure with retry. Never silently overwrite an unreadable original with an empty book.
+- [x] Add a recover/export route for a damaged save using the existing backup facilities.
 - [ ] Exercise backup export → restore on another install and upgrading a populated book.
 
 **Pass when:** forced write failure cannot masquerade as a durable save; restarting recovers the last good state; failed restore leaves current records intact. Test normal and wrong-passphrase backup round trips through the existing implementation.
@@ -125,11 +125,11 @@ Use the current debug-key artifact only as a development build with controlled d
 
 **Files:** proposed `.github/workflows/checks.yml`, existing package scripts, `apps/backend/tests/conftest.py`, `apps/backend/migrations/`, relevant tests.
 
-- [ ] Run phone rule tests, lint and typecheck, website tests/build, and backend tests before promoting a release.
-- [ ] Run the entire current backend suite against a disposable PostgreSQL database as well as the existing SQLite setup.
-- [ ] Separately test `alembic upgrade head` on an empty database and upgrading an older schema with representative records. `create_all()` in the test fixture does not prove migrations work.
-- [ ] Include regression cases from packages A, B, E, F and G.
-- [ ] Record the test/build results against the candidate commit.
+- [x] Run phone rule tests, lint and typecheck, website tests/build, and backend tests before promoting a release.
+- [x] Run the entire current backend suite against a disposable PostgreSQL database as well as the existing SQLite setup.
+- [x] Separately test `alembic upgrade head` on an empty database and upgrading an older schema with representative records. `create_all()` in the test fixture does not prove migrations work.
+- [x] Include regression cases from packages A, B, E, F and G.
+- [x] Record the test/build results against the candidate commit.
 
 Existing check commands:
 
@@ -149,8 +149,8 @@ Existing check commands:
 
 - [ ] Configure the existing SMTP integration securely and verify real delivery from the deployed server.
 - [ ] Test verification, password reset, expired/used links, mail delivery failures, and sign-in after reset.
-- [ ] Establish a working owner-operated deletion queue: notification or documented daily check, identity confirmation, completion record, and response to the requester.
-- [ ] Reuse the same deletion rules for in-app and operator-fulfilled requests; do not delete solely because an unauthenticated person typed an email address.
+- [x] Establish a working owner-operated deletion queue: notification or documented daily check, identity confirmation, completion record, and response to the requester.
+- [x] Reuse the same deletion rules for in-app and operator-fulfilled requests; do not delete solely because an unauthenticated person typed an email address.
 - [ ] Test deletion with personal records, shared groups, another signed-in device, and pending offline writes; confirm the deleted account cannot recreate its server data.
 - [ ] Reconcile retained shared data, request records, backups and retention wording with actual behavior.
 
@@ -162,11 +162,11 @@ Existing check commands:
 
 **Files:** `apps/android/app/sign-in.tsx`, `apps/android/app/friends/`, relevant group screens; `apps/backend/app/routers/friends.py`, `users.py`, `auth.py`, and related tests; `src/lib/terms.ts`; API contract and typed clients for changed endpoints.
 
-- [ ] Require acceptance of the terms before first uploading/shared use; keep private offline entry available.
-- [ ] Provide an in-app way to report a user or shared entry and a small owner-operated review process.
-- [ ] Extend blocking beyond pending requests and define its effect on new invites/requests and existing shared groups without corrupting historical balances.
-- [ ] Test enforcement with two accounts and existing shared records, not just whether a button disappears.
-- [ ] Check deployed rate controls; fill gaps on sign-up, lookup, friend/invite actions and public deletion requests, with bounded input and clear retry behavior.
+- [x] Require acceptance of the terms before first uploading/shared use; keep private offline entry available.
+- [x] Provide an in-app way to report a user or shared entry and a small owner-operated review process.
+- [x] Extend blocking beyond pending requests and define its effect on new invites/requests and existing shared groups without corrupting historical balances.
+- [x] Test enforcement with two accounts and existing shared records, not just whether a button disappears.
+- [x] Check deployed rate controls; fill gaps on sign-up, lookup, friend/invite actions and public deletion requests, with bounded input and clear retry behavior.
 
 **Pass when:** reports reach the owner, blocking actually controls unwanted interactions, and the published terms describe the available response process. Google's UGC definition includes content visible to a subset of users, not just public posts.
 
@@ -176,12 +176,12 @@ Existing check commands:
 
 **Files:** `apps/android/app/receipt.tsx`, photo entry points, `apps/android/app/(tabs)/settings.tsx`, `apps/android/components/paisa/UpiSheet.tsx`, `apps/android/services/config.ts`, existing device capability helpers, `apps/android/lib/paisa/i18n/hi.ts`; API contract only if a server capability response is introduced.
 
-- [ ] Make disabled bill/screenshot reading clear before capture or upload. Retain a usable manual-entry action on failure and unavailable states.
-- [ ] Keep Google/Drive explicitly unavailable unless configuration and installed-device tests pass.
+- [x] Make disabled bill/screenshot reading clear before capture or upload. Retain a usable manual-entry action on failure and unavailable states.
+- [x] Keep Google/Drive explicitly unavailable unless configuration and installed-device tests pass.
 - [ ] Keep model download optional; handle download interruption, low storage/memory, and unavailable speech packs.
-- [ ] Add “Send beta feedback” using the support email, with app version/build and optional steps typed by the tester. Do not automatically attach the book, receipts, account details or tokens.
-- [ ] Make existing sync failures actionable with retry and a plain explanation of what remains only on the phone.
-- [ ] Correct stale “voice history” wording: current voice audio is neither kept nor sent.
+- [x] Add “Send beta feedback” using the support email, with app version/build and optional steps typed by the tester. Do not automatically attach the book, receipts, account details or tokens.
+- [x] Make existing sync failures actionable with retry and a plain explanation of what remains only on the phone.
+- [x] Correct stale “voice history” wording: current voice audio is neither kept nor sent.
 
 **Pass when:** every visible action works or explains its limitation before asking for data, and a tester can report the exact build/problem without sharing financial records by default.
 
@@ -217,11 +217,11 @@ Existing check commands:
 
 **Files:** `play-store/form-answers.md`, `play-store/listing.md`, `apps/android/store.config.json`, both screenshot locations if changed, `apps/android/lib/paisa/privacyPolicy.ts`, `src/lib/privacy-policy.ts`, `src/lib/terms.ts`, `CONTEXT.md`, `docs/product.md`, `roadmap.md`, `apps/backend/README.md`.
 
-- [ ] Describe only the beta's configured functionality: remove unqualified promises of working bill reading and daily Drive backup if those remain unavailable.
-- [ ] Correct stale deployment status, test counts and “not built” claims; card suggestions are already built.
+- [x] Describe only the beta's configured functionality: remove unqualified promises of working bill reading and daily Drive backup if those remain unavailable.
+- [x] Correct stale deployment status, test counts and “not built” claims; card suggestions are already built.
 - [ ] Complete Data safety from actual outgoing requests, SDK behavior, hosting/logging and every actively distributed covered version.
-- [ ] Declare account identifiers, not only optional @usernames; check expense/purchase data categories and UPI data against the form descriptions.
-- [ ] Resolve photo processing and notification-library disclosures. A photo sent off-device still needs assessment even if reading fails or the server discards it.
+- [x] Declare account identifiers, not only optional @usernames; check expense/purchase data categories and UPI data against the form descriptions.
+- [x] Resolve photo processing and notification-library disclosures. A photo sent off-device still needs assessment even if reading fails or the server discards it.
 - [ ] Re-evaluate the Financial features declaration for expense tracking and card suggestions. Do not copy the current blanket “no financial features” answer without resolving the relevant categories.
 - [ ] Provide a working reviewer account and instructions through Play Console, never in committed documentation.
 - [ ] Confirm age/content rating, privacy/deletion URLs, permissions and developer-contact details match the artifact.
@@ -235,9 +235,9 @@ Existing check commands:
 - [ ] After Play signing is established, publish the actual Play app-signing SHA-256 certificate fingerprint.
 - [ ] Test invite links with the app installed, not installed, signed out and signed in; include expired/invalid links.
 - [ ] Verify a database backup can be restored into a separate database.
-- [ ] Document monitoring of existing server errors, mail failures, deletion requests and reports. Keep logs free of credentials and financial payloads.
+- [x] Document monitoring of existing server errors, mail failures, deletion requests and reports. Keep logs free of credentials and financial payloads.
 - [ ] Record the last known good backend/web deployment, compatible schema, and how to stop a bad beta rollout. Installed app repair normally means a new higher-version release.
-- [ ] Keep older beta clients working while server changes ship; use additive contract/migration changes where possible.
+- [x] Keep older beta clients working while server changes ship; use additive contract/migration changes where possible.
 
 **Pass when:** Play-installed invites work and the owner can handle a failed deployment, support report or deletion request without guessing.
 
