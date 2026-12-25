@@ -2,12 +2,12 @@
 
 Stays disabled (`none`) until the owner approves the vendor, limits and disclosures and configures
 `BACKUP_STORAGE_PROVIDER=vercel_blob` plus `BLOB_READ_WRITE_TOKEN` on the server.
+Uses the official `vercel-blob` Python SDK (`vercel.blob.sync`) instead of bespoke REST requests.
 """
 import hashlib
 import json
+import os
 from typing import Protocol
-
-import httpx
 
 from .config import get_settings
 
@@ -19,97 +19,98 @@ class BackupStorageUnavailable(RuntimeError):
 class BackupStorage(Protocol):
     @property
     def enabled(self) -> bool: ...
-    def put(self, path: str, data: bytes) -> int: ...
-    def head(self, path: str) -> int | None: ...
-    def get(self, path: str) -> bytes | None: ...
-    def delete(self, path: str) -> None: ...
+    def put(self, path: str, data: bytes) -> tuple[str | None, int]: ...
+    def head(self, target: str) -> int | None: ...
+    def get(self, target: str) -> bytes | None: ...
+    def delete(self, target: str) -> None: ...
 
 
 class DisabledBackupStorage:
     enabled = False
 
-    def put(self, path: str, data: bytes) -> int:
+    def put(self, path: str, data: bytes) -> tuple[str | None, int]:
         raise BackupStorageUnavailable("Managed encrypted backup is not enabled on this server.")
 
-    def head(self, path: str) -> int | None:
+    def head(self, target: str) -> int | None:
         return None
 
-    def get(self, path: str) -> bytes | None:
+    def get(self, target: str) -> bytes | None:
         raise BackupStorageUnavailable("Managed encrypted backup is not enabled on this server.")
 
-    def delete(self, path: str) -> None:
+    def delete(self, target: str) -> None:
         raise BackupStorageUnavailable("Managed encrypted backup is not enabled on this server.")
 
 
 class VercelBlobStorage:
-    """Minimal private Vercel Blob client using server-side credentials only."""
+    """Private Vercel Blob client backed by the official `vercel-blob` Python SDK."""
 
-    def __init__(self, token: str, base_url: str = "https://blob.vercel-storage.com"):
+    def __init__(self, token: str):
         self._token = token
-        self._base_url = base_url.rstrip("/")
         self.enabled = bool(token)
+        if token and not os.environ.get("BLOB_READ_WRITE_TOKEN"):
+            os.environ["BLOB_READ_WRITE_TOKEN"] = token
 
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"}
-
-    def put(self, path: str, data: bytes) -> int:
+    def _sdk(self):
         if not self.enabled:
             raise BackupStorageUnavailable("Managed backup credentials are missing.")
-        res = httpx.put(
-            f"{self._base_url}/{path.lstrip('/')}",
-            content=data,
-            headers={
-                **self._headers(),
-                "Content-Type": "application/json",
-                "x-add-random-suffix": "0",
-                "x-vercel-blob-access": "private",
-            },
-            timeout=30,
-        )
-        if res.status_code >= 400:
-            raise BackupStorageUnavailable(f"Blob put failed ({res.status_code})")
-        return len(data)
+        try:
+            from vercel.blob import errors, sync as blob
+        except ImportError as error:
+            raise BackupStorageUnavailable("The vercel-blob SDK is not installed on this server.") from error
+        return blob, errors
 
-    def head(self, path: str) -> int | None:
-        if not self.enabled:
-            raise BackupStorageUnavailable("Managed backup credentials are missing.")
-        res = httpx.head(f"{self._base_url}/{path.lstrip('/')}", headers=self._headers(), timeout=15)
-        if res.status_code == 404:
+    def put(self, path: str, data: bytes) -> tuple[str | None, int]:
+        blob, errors = self._sdk()
+        try:
+            result = blob.put_blob(
+                path.lstrip("/"),
+                data,
+                access="private",
+                content_type="application/json",
+                add_random_suffix=False,
+                allow_overwrite=False,
+            )
+            return result.url, len(data)
+        except errors.BlobError as error:
+            raise BackupStorageUnavailable(f"Blob put failed ({error.status_code or error.code})") from error
+
+    def head(self, target: str) -> int | None:
+        blob, errors = self._sdk()
+        try:
+            meta = blob.head_blob(target.lstrip("/") if not target.startswith("http") else target)
+            return int(meta.size)
+        except errors.BlobNotFoundError:
             return None
-        if res.status_code >= 400:
-            raise BackupStorageUnavailable(f"Blob head failed ({res.status_code})")
-        length = res.headers.get("content-length")
-        return int(length) if length and length.isdigit() else 0
+        except errors.BlobError as error:
+            raise BackupStorageUnavailable(f"Blob head failed ({error.status_code or error.code})") from error
 
-    def get(self, path: str) -> bytes | None:
-        if not self.enabled:
-            raise BackupStorageUnavailable("Managed backup credentials are missing.")
-        res = httpx.get(f"{self._base_url}/{path.lstrip('/')}", headers=self._headers(), timeout=30)
-        if res.status_code == 404:
+    def get(self, target: str) -> bytes | None:
+        blob, errors = self._sdk()
+        try:
+            res = blob.get_blob(
+                target.lstrip("/") if not target.startswith("http") else target,
+                access="private",
+            )
+            return bytes(res.body)
+        except errors.BlobNotFoundError:
             return None
-        if res.status_code >= 400:
-            raise BackupStorageUnavailable(f"Blob get failed ({res.status_code})")
-        return res.content
+        except errors.BlobError as error:
+            raise BackupStorageUnavailable(f"Blob get failed ({error.status_code or error.code})") from error
 
-    def delete(self, path: str) -> None:
-        if not self.enabled:
-            raise BackupStorageUnavailable("Managed backup credentials are missing.")
-        res = httpx.post(
-            f"{self._base_url}/delete",
-            json={"urls": [f"{self._base_url}/{path.lstrip('/')}"]},
-            headers=self._headers(),
-            timeout=15,
-        )
-        if res.status_code == 404:
+    def delete(self, target: str) -> None:
+        blob, errors = self._sdk()
+        try:
+            blob.delete_blob(target.lstrip("/") if not target.startswith("http") else target)
+        except errors.BlobNotFoundError:
             return
-        if res.status_code >= 400:
-            raise BackupStorageUnavailable(f"Blob delete failed ({res.status_code})")
+        except errors.BlobError as error:
+            raise BackupStorageUnavailable(f"Blob delete failed ({error.status_code or error.code})") from error
 
 
 def get_backup_storage() -> BackupStorage:
     settings = get_settings()
     if settings.backup_storage_provider.lower() == "vercel_blob" and settings.blob_read_write_token:
-        return VercelBlobStorage(settings.blob_read_write_token, settings.blob_api_base_url)
+        return VercelBlobStorage(settings.blob_read_write_token)
     return DisabledBackupStorage()
 
 

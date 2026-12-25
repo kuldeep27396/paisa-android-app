@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import DbSession
 from ..models import DeletionRequest, Report, User
+from ..ops import run_cleanup
 from .friends import set_blocked
 from .users import delete_account
 
@@ -106,3 +107,8 @@ def resolve_report(report_id: str, body: ResolveIn, db: DbSession, _: None = Dep
             set_blocked(db, reporter, target)
     row.status = body.action
     return report_out(row)
+
+
+@router.post("/ops/cleanup")
+def trigger_ops_cleanup(_: None = Depends(owner_only)):
+    return run_cleanup(retry_storage=True)

@@ -45,7 +45,7 @@ def run_cleanup(retry_storage: bool = True) -> dict:
             snap.state = "failed"
             snap.updated_at = moment
             if db.query(BackupCleanup).filter(BackupCleanup.object_path == snap.object_path).first() is None:
-                db.add(BackupCleanup(object_path=snap.object_path, reason="stale_pending"))
+                db.add(BackupCleanup(object_path=snap.object_path, object_url=snap.object_url, reason="stale_pending"))
         removed["stale_backup_reservations"] = len(stale_pending)
         db.commit()
 
@@ -57,7 +57,7 @@ def run_cleanup(retry_storage: bool = True) -> dict:
                 pending = db.query(BackupCleanup).order_by(BackupCleanup.updated_at).limit(50).all()
                 for item in pending:
                     try:
-                        storage.delete(item.object_path)
+                        storage.delete(item.object_url or item.object_path)
                         db.delete(item)
                         storage_cleaned += 1
                     except Exception as error:

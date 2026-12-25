@@ -269,6 +269,7 @@ class BackupSnapshot(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner_id: Mapped[str] = mapped_column(String(36), index=True)
     object_path: Mapped[str] = mapped_column(String(180), unique=True)
+    object_url: Mapped[str | None] = mapped_column(String(500))
     format_version: Mapped[int] = mapped_column(Integer, default=1)
     size_bytes: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64))
@@ -288,6 +289,7 @@ class BackupCleanup(Base):
     __tablename__ = "backup_cleanups"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     object_path: Mapped[str] = mapped_column(String(180), unique=True)
+    object_url: Mapped[str | None] = mapped_column(String(500))
     reason: Mapped[str] = mapped_column(String(32))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(String(200))

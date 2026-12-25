@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     backup_storage_provider: str = "none"
     backup_max_bytes: int = 4_000_000
     backup_keep_count: int = 3
+    backup_global_max_bytes: int = 500_000_000
+    backup_uploads_per_user_per_day: int = 3
+    backup_uploads_global_per_day: int = 50
+    backup_downloads_per_user_per_hour: int = 6
+    backup_downloads_global_per_day: int = 60
     blob_read_write_token: str = ""
     blob_api_base_url: str = "https://blob.vercel-storage.com"
     sync_page_size: int = 200

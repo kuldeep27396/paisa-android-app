@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ChipStrip } from "@/components/paisa/ChipStrip";
+import { CloudBackup } from "@/components/paisa/CloudBackup";
 import { DriveBackup } from "@/components/paisa/DriveBackup";
 import { Field, Sheet, shortDate } from "@/components/paisa/kit";
 import { Button } from "@/components/ui/Button";
@@ -147,6 +148,18 @@ export default function Backup() {
     }
   };
 
+  const openFromCloud = async (text: string) => {
+    setViaDrive(false);
+    if (isLockedBackup(text)) {
+      setFilePassphrase("");
+      setFileError(null);
+      setLockedFile(text);
+    } else {
+      setTyped("");
+      setIncoming(await readBackup(text));
+    }
+  };
+
   const meId = db.settings.meId ?? "";
   const myGroups = svc.activeGroups(db).filter((group) => svc.groupMembers(db, group.id).some((person) => person.id === meId));
 
@@ -209,6 +222,8 @@ export default function Backup() {
         </View>
 
         <DriveBackup onRestore={openFromDrive} />
+
+        <CloudBackup onRestore={openFromCloud} />
 
         <View className="gap-item">
           <Text accessibilityRole="header" className="text-[22px] font-bold leading-[28px] text-foreground">

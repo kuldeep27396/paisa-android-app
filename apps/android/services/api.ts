@@ -71,6 +71,8 @@ const PROBLEMS: Record<number, ApiProblem> = { 401: "unauthorized", 403: "unauth
 
 interface RequestOptions {
   body?: unknown;
+  rawBody?: string;
+  accept?: string;
   form?: FormData;
   /** A write gets an idempotency key; pass one to reuse it on a retry. */
   idempotencyKey?: string;
@@ -83,12 +85,15 @@ interface RequestOptions {
 async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, options: RequestOptions = {}): Promise<T> {
   const write = method !== "GET";
   const key = write ? (options.idempotencyKey ?? newIdempotencyKey()) : null;
-  const headers: Record<string, string> = { Accept: options.text ? "text/csv" : "application/json", ...options.headers };
+  const headers: Record<string, string> = { Accept: options.accept ?? (options.text ? "text/csv" : "application/json"), ...options.headers };
   if (key) headers["Idempotency-Key"] = key;
   let body: string | FormData | undefined;
   if (options.form) {
     if (key) options.form.append("idempotency_key", key);
     body = options.form;
+  } else if (options.rawBody !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = options.rawBody;
   } else if (write) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify({ ...(options.body as Record<string, unknown> | undefined), idempotency_key: key });
@@ -272,12 +277,13 @@ const realApi: Api = {
   },
   createBackup: async (envelopeJson, idempotencyKey): Promise<BackupSnapshotMeta> => {
     const s = await request<{ id: string; format_version: number; size_bytes: number; sha256: string; state: string; created_at: string }>("POST", "/api/v1/backups", {
-      body: JSON.parse(envelopeJson),
+      rawBody: envelopeJson,
       idempotencyKey,
     });
     return { id: s.id, formatVersion: s.format_version, sizeBytes: s.size_bytes, sha256: s.sha256, state: s.state, createdAt: s.created_at };
   },
-  downloadBackup: (snapshotId) => request<string>("GET", `/api/v1/backups/${encodeURIComponent(snapshotId)}`, { text: true }),
+  downloadBackup: (snapshotId) =>
+    request<string>("GET", `/api/v1/backups/${encodeURIComponent(snapshotId)}`, { text: true, accept: "application/json" }),
   deleteBackup: (snapshotId) => request("DELETE", `/api/v1/backups/${encodeURIComponent(snapshotId)}`),
   deleteAllBackups: (confirm) => request("DELETE", `/api/v1/backups?confirm=${confirm ? "true" : "false"}`),
 

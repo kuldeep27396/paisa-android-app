@@ -1,14 +1,16 @@
 """Optional managed encrypted backups (private object storage, disabled by default).
 
 The server never sees the passphrase or plaintext book: it validates only the locked envelope,
-stores opaque objects under unique paths, keeps the newest N ready snapshots per owner, and
-tracks durable cleanup rows so deletions and pruning survive transient storage failures or
-account removal.
+enforces Hobby-safe storage and operation caps, verifies SHA-256 on download, stores opaque objects
+under unique paths, keeps the newest N ready snapshots per owner, and tracks durable cleanup rows
+so deletions and pruning survive transient storage failures or account removal.
 """
+import hashlib
 import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..backup_storage import (
@@ -20,7 +22,7 @@ from ..backup_storage import (
 from ..config import get_settings
 from ..db import DbSession, commit_isolated
 from ..models import BackupCleanup, BackupSnapshot, User, new_id
-from ..security import current_user, require_terms
+from ..security import current_user, rate_hit, require_terms
 
 router = APIRouter(prefix="/api/v1/backups", tags=["backups"])
 log = logging.getLogger("paisa.backups")
@@ -37,18 +39,21 @@ def _snapshot_out(row: BackupSnapshot) -> dict:
     }
 
 
-def _enqueue_cleanup(db: Session, object_path: str, reason: str) -> None:
-    if db.query(BackupCleanup).filter(BackupCleanup.object_path == object_path).first() is None:
-        db.add(BackupCleanup(object_path=object_path, reason=reason))
+def _enqueue_cleanup(db: Session, object_path: str, reason: str, object_url: str | None = None) -> None:
+    existing = db.query(BackupCleanup).filter(BackupCleanup.object_path == object_path).first()
+    if existing is None:
+        db.add(BackupCleanup(object_path=object_path, object_url=object_url, reason=reason))
+    elif object_url and not existing.object_url:
+        existing.object_url = object_url
 
 
-def _try_cleanup_paths(storage: BackupStorage, paths: list[str]) -> bool:
-    """Attempts immediate object removal for the given paths; leaves retryable rows on failure."""
+def _try_cleanup_targets(storage: BackupStorage, targets: list[tuple[str, str | None]]) -> bool:
+    """Attempts immediate object removal; leaves retryable BackupCleanup rows on failure."""
     all_done = True
     now = datetime.now(timezone.utc)
-    for path in paths:
+    for path, url in targets:
         try:
-            storage.delete(path)
+            storage.delete(url or path)
             commit_isolated(lambda iso, p=path: iso.query(BackupCleanup).filter(BackupCleanup.object_path == p).delete())
         except Exception as error:
             all_done = False
@@ -66,17 +71,32 @@ def _try_cleanup_paths(storage: BackupStorage, paths: list[str]) -> bool:
     return all_done
 
 
-def queue_owner_backup_deletion(db: Session, owner_id: str, reason: str = "account_deleted") -> list[str]:
+def queue_owner_backup_deletion(db: Session, owner_id: str, reason: str = "account_deleted") -> list[tuple[str, str | None]]:
     """Marks every non-deleted snapshot for `owner_id` deleted and queues durable object removal."""
     now = datetime.now(timezone.utc)
     rows = db.query(BackupSnapshot).filter(BackupSnapshot.owner_id == owner_id, BackupSnapshot.state != "deleted").all()
-    paths: list[str] = []
+    targets: list[tuple[str, str | None]] = []
     for row in rows:
         row.state = "deleted"
         row.updated_at = now
-        _enqueue_cleanup(db, row.object_path, reason)
-        paths.append(row.object_path)
-    return paths
+        _enqueue_cleanup(db, row.object_path, reason, row.object_url)
+        targets.append((row.object_path, row.object_url))
+    return targets
+
+
+async def _read_bounded_body(request: Request, max_bytes: int) -> bytes:
+    """Rejects oversized bodies via Content-Length and streaming cap before buffering in RAM."""
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > max_bytes:
+        raise HTTPException(413, "That backup is too large for cloud storage. Save a local backup file or use Google Drive instead.")
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(413, "That backup is too large for cloud storage. Save a local backup file or use Google Drive instead.")
+    return bytes(buf)
 
 
 @router.get("/capabilities")
@@ -88,6 +108,9 @@ def capabilities(storage: BackupStorage = Depends(get_backup_storage)):
         "backup_version": 1,
         "max_bytes": settings.backup_max_bytes,
         "keep_count": settings.backup_keep_count,
+        "global_max_bytes": settings.backup_global_max_bytes,
+        "uploads_per_user_per_day": settings.backup_uploads_per_user_per_day,
+        "downloads_per_user_per_hour": settings.backup_downloads_per_user_per_hour,
     }
 
 
@@ -117,18 +140,53 @@ async def create_backup(
         raise HTTPException(422, "An Idempotency-Key header is required to save a backup.")
     key = idempotency_key.strip()[:80]
     settings = get_settings()
-    raw = await request.body()
+    raw = await _read_bounded_body(request, settings.backup_max_bytes)
     if not raw:
         raise HTTPException(422, "The backup file was empty.")
-    if len(raw) > settings.backup_max_bytes:
-        raise HTTPException(413, "That backup is too large for cloud storage. Save a local backup file instead.")
     try:
         version, sha = validate_locked_backup_envelope(raw)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
-    # Short isolated reservation so no DB transaction stays open while uploading bytes.
+    # Check idempotency before spending rate-limit quota on an identical replay.
+    def _check_existing(iso: Session):
+        existing = iso.query(BackupSnapshot).filter(BackupSnapshot.owner_id == user.id, BackupSnapshot.idempotency_key == key).first()
+        if existing is None:
+            return ("none", None)
+        if existing.sha256 != sha:
+            return ("conflict", None)
+        if existing.state == "ready":
+            return ("replay", _snapshot_out(existing))
+        if existing.state in ("deleting", "deleted"):
+            return ("conflict", None)
+        return ("retry", existing)
+
+    existing_action, existing_payload = commit_isolated(_check_existing)
+    if existing_action == "conflict":
+        raise HTTPException(409, "That backup request conflicts with an earlier one.")
+    if existing_action == "replay":
+        response.status_code = 200
+        return existing_payload
+
+    try:
+        rate_hit(None, user.id, "backup_upload_user", settings.backup_uploads_per_user_per_day, 86400)
+        rate_hit(None, "global", "backup_upload_global", settings.backup_uploads_global_per_day, 86400)
+    except HTTPException:
+        raise HTTPException(
+            429,
+            "Cloud backup limit reached for today. Save a local backup file or use Google Drive instead.",
+        )
+
+    # Short isolated reservation enforces the global storage cap without holding a DB lock during upload.
     def _reserve(iso: Session):
+        used = (
+            iso.query(func.coalesce(func.sum(BackupSnapshot.size_bytes), 0))
+            .filter(BackupSnapshot.state.in_(("pending", "ready")))
+            .scalar()
+            or 0
+        )
+        if int(used) + len(raw) > settings.backup_global_max_bytes:
+            return ("full", None)
         existing = iso.query(BackupSnapshot).filter(BackupSnapshot.owner_id == user.id, BackupSnapshot.idempotency_key == key).first()
         if existing is not None:
             if existing.sha256 != sha:
@@ -153,6 +211,8 @@ async def create_backup(
         return ("created", row)
 
     action, payload = commit_isolated(_reserve)
+    if action == "full":
+        raise HTTPException(507, "Cloud backup storage is full right now. Save a local backup file or use Google Drive instead.")
     if action == "conflict":
         raise HTTPException(409, "That backup request conflicts with an earlier one.")
     if action == "replay":
@@ -160,9 +220,10 @@ async def create_backup(
         return payload
 
     row: BackupSnapshot = payload
+    object_url: str | None = None
     try:
-        storage.put(row.object_path, raw)
-        remote_size = storage.head(row.object_path)
+        object_url, _written = storage.put(row.object_path, raw)
+        remote_size = storage.head(object_url or row.object_path)
         if remote_size is None or (remote_size != 0 and remote_size != len(raw)):
             raise BackupStorageUnavailable("Backup verification failed after upload.")
     except Exception as error:
@@ -170,8 +231,9 @@ async def create_backup(
             target = iso.get(BackupSnapshot, row.id)
             if target is not None and target.state == "pending":
                 target.state = "failed"
+                target.object_url = object_url or target.object_url
                 target.updated_at = datetime.now(timezone.utc)
-            _enqueue_cleanup(iso, row.object_path, "failed")
+            _enqueue_cleanup(iso, row.object_path, "failed", object_url)
 
         commit_isolated(_fail_reservation)
         raise HTTPException(503, "Could not save the backup right now. Please try again.") from error
@@ -181,9 +243,10 @@ async def create_backup(
         owner_exists = iso.get(User, user.id) is not None
         target = iso.get(BackupSnapshot, row.id)
         if target is None or not owner_exists or target.state in ("deleting", "deleted"):
-            _enqueue_cleanup(iso, row.object_path, "account_deleted")
-            return None, [row.object_path]
+            _enqueue_cleanup(iso, row.object_path, "account_deleted", object_url)
+            return None, [(row.object_path, object_url)]
         target.state = "ready"
+        target.object_url = object_url or target.object_url
         target.updated_at = datetime.now(timezone.utc)
         ready_rows = (
             iso.query(BackupSnapshot)
@@ -191,17 +254,17 @@ async def create_backup(
             .order_by(BackupSnapshot.created_at.desc(), BackupSnapshot.id.desc())
             .all()
         )
-        pruned_paths: list[str] = []
+        pruned_targets: list[tuple[str, str | None]] = []
         for old in ready_rows[settings.backup_keep_count :]:
             old.state = "deleted"
             old.updated_at = datetime.now(timezone.utc)
-            _enqueue_cleanup(iso, old.object_path, "pruned")
-            pruned_paths.append(old.object_path)
-        return _snapshot_out(target), pruned_paths
+            _enqueue_cleanup(iso, old.object_path, "pruned", old.object_url)
+            pruned_targets.append((old.object_path, old.object_url))
+        return _snapshot_out(target), pruned_targets
 
-    out, pruned_paths = commit_isolated(_promote_and_prune)
-    if pruned_paths:
-        _try_cleanup_paths(storage, pruned_paths)
+    out, pruned_targets = commit_isolated(_promote_and_prune)
+    if pruned_targets:
+        _try_cleanup_targets(storage, pruned_targets)
     if out is None:
         raise HTTPException(409, "Account was removed before the backup finished.")
     return out
@@ -221,12 +284,21 @@ def download_backup(
     )
     if row is None:
         raise HTTPException(404, "That backup could not be found.")
+    settings = get_settings()
     try:
-        data = storage.get(row.object_path)
+        rate_hit(None, user.id, "backup_download_user", settings.backup_downloads_per_user_per_hour, 3600)
+        rate_hit(None, "global", "backup_download_global", settings.backup_downloads_global_per_day, 86400)
+    except HTTPException:
+        raise HTTPException(429, "Too many backup downloads right now. Wait a while or use a local backup file.")
+    try:
+        data = storage.get(row.object_url or row.object_path)
     except BackupStorageUnavailable as error:
         raise HTTPException(503, "Could not download that backup right now.") from error
     if data is None:
         raise HTTPException(404, "That backup could not be found.")
+    if hashlib.sha256(data).hexdigest() != row.sha256:
+        log.error("Backup integrity check failed for snapshot %s", row.id)
+        raise HTTPException(502, "That cloud backup failed an integrity check. Nothing on your phone was changed.")
     return Response(content=data, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
@@ -242,13 +314,13 @@ def delete_backup(
             return None
         row.state = "deleted"
         row.updated_at = datetime.now(timezone.utc)
-        _enqueue_cleanup(iso, row.object_path, "deleted")
-        return row.object_path
+        _enqueue_cleanup(iso, row.object_path, "deleted", row.object_url)
+        return (row.object_path, row.object_url)
 
-    path = commit_isolated(_hide)
-    if path is None:
+    target = commit_isolated(_hide)
+    if target is None:
         raise HTTPException(404, "That backup could not be found.")
-    cleaned = _try_cleanup_paths(storage, [path]) if storage.enabled else False
+    cleaned = _try_cleanup_targets(storage, [target]) if storage.enabled else False
     return {"deleted": True, "cleanup": "completed" if cleaned else "pending"}
 
 
@@ -261,6 +333,6 @@ def delete_all_backups(
     if not confirm:
         raise HTTPException(400, "Confirm deletion before removing all cloud backups.")
 
-    paths = commit_isolated(lambda iso: queue_owner_backup_deletion(iso, user.id, "deleted"))
-    cleaned = _try_cleanup_paths(storage, paths) if (storage.enabled and paths) else (not paths)
-    return {"deleted": True, "count": len(paths), "cleanup": "completed" if cleaned else "pending"}
+    targets = commit_isolated(lambda iso: queue_owner_backup_deletion(iso, user.id, "deleted"))
+    cleaned = _try_cleanup_targets(storage, targets) if (storage.enabled and targets) else (not targets)
+    return {"deleted": True, "count": len(targets), "cleanup": "completed" if cleaned else "pending"}

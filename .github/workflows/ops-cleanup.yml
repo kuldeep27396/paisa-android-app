@@ -1,0 +1,28 @@
+name: Ops Cleanup
+
+# Safely retries deferred backup object cleanups and prunes expired rate/token rows on production.
+# No-ops cleanly when SERVER_ADDRESS or ADMIN_TOKEN secrets are not configured.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call owner-only ops cleanup endpoint when configured
+        env:
+          SERVER_ADDRESS: ${{ secrets.SERVER_ADDRESS }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          if [ -z "$SERVER_ADDRESS" ] || [ -z "$ADMIN_TOKEN" ]; then
+            echo "SERVER_ADDRESS or ADMIN_TOKEN secret not configured; skipping ops cleanup."
+            exit 0
+          fi
+          curl -fsS -X POST "${SERVER_ADDRESS%/}/api/v1/admin/ops/cleanup" \
+            -H "X-Admin-Token: ${ADMIN_TOKEN}" \
+            -H "Accept: application/json"
