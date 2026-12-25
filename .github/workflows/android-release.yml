@@ -149,21 +149,31 @@ jobs:
           gradle.write_text(text)
           PY
 
+      - name: Run on-device PDF reader JUnit tests (plain + AES-256)
+        working-directory: apps/android/android
+        run: ./gradlew :paisa-pdf-reader:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Audit whether R8 minification is enabled in release builds
+        working-directory: apps/android/android
+        run: |
+          grep -n -E "minifyEnabled|enableProguardInReleaseBuilds|shrinkResources" app/build.gradle || true
+
       - name: Build the signed release APK
         working-directory: apps/android/android
         run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon --stacktrace
 
-      - name: Verify APK signature, alignment and generate SHA-256
+      - name: Verify APK signature, 16 KB page alignment and generate SHA-256
         run: |
-          set -e
+          set -eo pipefail
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
           echo "Built APK: $APK"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
-          if [ -z "$APKSIGNER" ]; then
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          if [ -z "$BUILD_TOOLS" ] || [ ! -x "$BUILD_TOOLS/zipalign" ] || [ ! -x "$BUILD_TOOLS/apksigner" ]; then
             yes | sdkmanager "build-tools;35.0.0" >/dev/null
-            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+            BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           fi
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/zipalign" -v -c -P 16 4 "$APK" | tail -n 20
           OUT="$RUNNER_TEMP/release-assets"
           mkdir -p "$OUT"
           cp "$APK" "$OUT/paisa-${RELEASE_TAG}.apk"
@@ -189,14 +199,16 @@ jobs:
           sha = (out / f"paisa-{tag}.apk.sha256").read_text().split()[0]
           notes = f"""Signed Android APK release for direct installation without Google Play.
 
-          - **Download:** `paisa-{tag}.apk` (also attached as `paisa.apk` for the stable latest link)
+          - **Download:** `paisa-{tag}.apk` (pinned URL: `/releases/download/{tag}/paisa-{tag}.apk`)
           - **Version code:** `{vc}`
           - **Architectures:** `armeabi-v7a`, `arm64-v8a`
+          - **Checks:** `:paisa-pdf-reader:testDebugUnitTest`, `apksigner verify`, and `zipalign -c -P 16 4`
           - **SHA-256:** `{sha}`
 
           ### Installing & updating
           - Direct GitHub APK releases are signed with the project upload key so newer GitHub APKs update cleanly in place.
           - Note: Google Play uses Play App Signing (a different signing key), so switching later from this APK to Google Play requires uninstalling and reinstalling. Sign in or save a passphrase-locked backup before switching.
+          - Credit card statement PDFs and passwords are read locally on the phone (`paisa-pdf-reader`). Bill-summary sync is turned off in this release. Real-device testing across Indian bank layouts is still pending.
           """.replace("\n          ", "\n").strip() + "\n"
           (pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md").write_text(notes)
           PY

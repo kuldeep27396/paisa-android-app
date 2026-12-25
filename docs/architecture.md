@@ -12,8 +12,8 @@ Paisa is a monorepo containing three independently deployed parts tied together 
 
 - **Voice:** Speech-to-text runs locally on the phone. Audio never leaves the device.
 - **Receipts & UPI screenshots:** On-device OCR (`expo-text-extractor`) runs first. Server photo reading (`AI_PROVIDER=local` only) is invoked strictly after explicit per-image consent.
-- **Credit card bill reviews:** Statement PDFs and passwords never leave the phone. Confirmed summaries stay local and out of backups by default; private sync (`card_bill_reviews`) is off by default and strictly owner-scoped.
-- **Backups:** Local file export and passphrase-locked AES-256-GCM backups work offline. Optional Google Drive backup is direct phone-to-Google and owner-scoped (`drive/owner.ts`). Managed encrypted cloud backup (`BACKUP_STORAGE_PROVIDER=none`) stays disabled until owner approval.
+- **Credit card bill reviews:** Statement PDFs and passwords are read locally through `apps/android/modules/paisa-pdf-reader/` (`pdfbox-android`, Apache-2.0) with size/page/temp-dir bounds and lifecycle/crash cache sweeps; they never leave the phone. Confirmed summaries stay local-only in the first PDF APK (`CARD_BILL_SYNC_UI_ENABLED = false`) and stay out of backups.
+- **Backups:** Local file export and passphrase-locked AES-256-GCM backups work offline. Optional Google Drive backup is direct phone-to-Google and owner-scoped (`drive/owner.ts`). Managed encrypted cloud backup uses the official `vercel-blob` Python SDK (`put_blob`/`head_blob`/`get_blob`/`delete_blob`), Hobby-safe cost limits, server/client SHA-256 verification, and `CloudBackup.tsx`, and stays `BACKUP_STORAGE_PROVIDER=none` until owner approval.
 - **Sync:** Push queue (`lib/sync.ts` + `lib/paisa/sync/queue.ts`) processes records in dependency order (`people → groups → expenses → settlements`), isolates per-record-version failures with backoff, reuses durable idempotency keys, and sends `expected_revision` when known. Pull pages bundle referenced groups and people without advancing the cursor past intervening changes.
 
 ## Persistence benchmark plan (Task 20)

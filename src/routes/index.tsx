@@ -353,8 +353,62 @@ export function HomePage({
           </div>
         </section>
 
+        {/* Voice & on-device AI flow */}
+        <section id="voice-ai" className="py-16 sm:py-24">
+          <div className="mx-auto max-w-[1160px] px-5 sm:px-8">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="ph-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--ph-cobalt)]">
+                  Voice &amp; on-device AI
+                </p>
+                <h2 className="mt-2 text-[28px] font-bold tracking-[-0.02em] sm:text-[36px]">
+                  Smart capture. Deterministic math.
+                </h2>
+                <p className="mt-3 max-w-[660px] text-[17px] leading-[1.6] text-[var(--ph-muted)]">
+                  Paisa runs a local-first assistant pipeline on your phone so recording an expense or asking about spending takes seconds — without uploading your voice audio or letting a model invent a rupee.
+                </p>
+              </div>
+            </div>
+
+            <ol className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <li className="rounded-2xl border border-[var(--ph-line)] bg-[var(--ph-paper)] p-5">
+                <p className="ph-mono text-xs font-bold uppercase tracking-[0.14em] text-[var(--ph-cobalt)]">Step 01</p>
+                <h3 className="mt-2 text-[18px] font-bold text-[var(--ph-ink)]">Speak, snap or pick PDF</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--ph-muted)]">
+                  Speak in English or Hinglish using Android speech-to-text (zero audio uploaded), scan receipts with ML Kit OCR, or read statement PDFs offline (built, pending device verification).
+                </p>
+              </li>
+              <li className="rounded-2xl border border-[var(--ph-line)] bg-[var(--ph-paper)] p-5">
+                <p className="ph-mono text-xs font-bold uppercase tracking-[0.14em] text-[var(--ph-cobalt)]">Step 02</p>
+                <h3 className="mt-2 text-[18px] font-bold text-[var(--ph-ink)]">Rules parse first</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--ph-muted)]">
+                  Deterministic parsers pull amounts, dates, payers and splits straight on your phone before any AI model ever runs.
+                </p>
+              </li>
+              <li className="rounded-2xl border border-[var(--ph-line)] bg-[var(--ph-paper)] p-5">
+                <p className="ph-mono text-xs font-bold uppercase tracking-[0.14em] text-[var(--ph-cobalt)]">Step 03</p>
+                <h3 className="mt-2 text-[18px] font-bold text-[var(--ph-ink)]">Optional local AI fills gaps</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--ph-muted)]">
+                  A downloadable Qwen3 0.6B model (Apache-2.0, ~378 MB, Wi-Fi-only) runs offline via llama.rn to help fill missing fields or rephrase Ask Paisa answers.
+                </p>
+              </li>
+              <li className="rounded-2xl border border-[var(--ph-line)] bg-[var(--ph-paper)] p-5">
+                <p className="ph-mono text-xs font-bold uppercase tracking-[0.14em] text-[var(--ph-cobalt)]">Step 04</p>
+                <h3 className="mt-2 text-[18px] font-bold text-[var(--ph-ink)]">Guarded math &amp; confirm</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--ph-muted)]">
+                  Code computes every balance. Numeric, direction and currency checks drop any invented figure, and nothing saves until you confirm.
+                </p>
+              </li>
+            </ol>
+
+            <div className="mt-6 rounded-2xl border border-[var(--ph-line)] bg-[var(--ph-mist)] px-5 py-4 text-[14px] leading-[1.6] text-[var(--ph-muted)]">
+              <strong className="font-semibold text-[var(--ph-ink)]">No outside AI APIs:</strong> If a self-hosted server turns on optional bill-photo reading (<code className="ph-mono text-[13px]">AI_PROVIDER=local</code>), Paisa asks permission before sending each photo and runs only on the owner&apos;s own server.
+            </div>
+          </div>
+        </section>
+
         {/* Inside Paisa gallery */}
-        <section id="screens" className="py-16 sm:py-24">
+        <section id="screens" className="bg-[var(--ph-mist)] py-16 sm:py-24">
           <div className="mx-auto max-w-[1160px] px-5 sm:px-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -418,7 +472,7 @@ export function HomePage({
         </section>
 
         {/* Your data */}
-        <section id="your-data" className="bg-[var(--ph-mist)] py-16 sm:py-24">
+        <section id="your-data" className="py-16 sm:py-24">
           <div className="mx-auto max-w-[1160px] px-5 sm:px-8">
             <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr]">
               <div>
@@ -457,9 +511,9 @@ export function HomePage({
                   </dd>
                 </div>
                 <div className="py-5">
-                  <dt className="text-[16px] font-bold">Credit card statement review (Planned)</dt>
+                  <dt className="text-[16px] font-bold">Credit card statement review (built, pending device verification)</dt>
                   <dd className="mt-1 text-[15px] leading-[1.6] text-[var(--ph-muted)]">
-                    Automated on-device reading of password-protected statement PDFs is planned. PDFs and passwords will never leave your phone.
+                    Password-protected statement PDFs are read offline on Android using an on-device reader (manual entry stays available everywhere). PDFs, passwords and raw transactions never leave your phone, and saved summaries keep only totals out of backups.
                   </dd>
                 </div>
               </dl>
@@ -468,7 +522,7 @@ export function HomePage({
         </section>
 
         {/* Builder & source — presented as an itemized ledger receipt */}
-        <section id="builder" className="py-16 sm:py-24">
+        <section id="builder" className="bg-[var(--ph-mist)] py-16 sm:py-24">
           <div className="mx-auto grid max-w-[1160px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
               <p className="ph-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--ph-cobalt)]">

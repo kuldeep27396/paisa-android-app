@@ -22,14 +22,22 @@ export const REPO_URL = "https://github.com/kuldeep27396/paisa-android-app";
 export const RELEASES_URL = `${REPO_URL}/releases`;
 
 /**
- * Direct signed APK download URL attached by `.github/workflows/android-release.yml`.
- * Flip `DIRECT_APK_READY = true` once the first signed GitHub Release is published so the button never 404s.
+ * Direct signed APK download URL pinned to an explicit release tag attached by
+ * `.github/workflows/android-release.yml`.
+ *
+ * Prereleases 404 under `/releases/latest/download/...`, so pin `DIRECT_APK_TAG` to the exact tag.
+ * Flip `DIRECT_APK_READY = true` only after BOTH:
+ *   1. `REPO_PUBLIC` is true (repository visibility is Public on GitHub), and
+ *   2. an anonymous HEAD/download check against `DIRECT_APK_URL` succeeds (200/302).
  */
+export const DIRECT_APK_TAG = "";
 export const DIRECT_APK_READY = false;
-export const DIRECT_APK_URL = `${REPO_URL}/releases/latest/download/paisa.apk`;
+export const DIRECT_APK_URL = DIRECT_APK_TAG
+  ? `${REPO_URL}/releases/download/${DIRECT_APK_TAG}/paisa-${DIRECT_APK_TAG}.apk`
+  : "";
 
 export function activeDirectApkUrl(): string | null {
-  return DIRECT_APK_READY ? DIRECT_APK_URL : null;
+  return REPO_PUBLIC && DIRECT_APK_READY && DIRECT_APK_URL ? DIRECT_APK_URL : null;
 }
 
 /** Flip only after a public Google Play listing is verified signed out on Android. */

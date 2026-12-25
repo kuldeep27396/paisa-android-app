@@ -43,7 +43,28 @@ All screenshots use fictional data.
 - **Settling up:** open your preferred UPI app or share a QR code. Payments need confirmation.
 - **Credit card recommendations:** compare estimated rewards for groceries, dining or travel using expenses you paid for. Actual rewards depend on your card's terms and limits.
 - **Budgets:** set a category limit and compare your recorded spending across months.
-- **Ask Paisa:** try "Who owes me?" or "How much did I spend on groceries last month?"
+- **Ask Paisa:** ask "Who owes me?" or "How much did I spend on groceries last month?" by typing or speaking — code calculates every rupee and the optional local model only rephrases verified facts.
+- **Credit card statement review (built, pending device verification):** choose a password-protected statement PDF to extract labeled totals offline on Android (manual entry stays available everywhere). PDFs and passwords never leave your phone, and bill-summary sync stays disabled in the first PDF APK.
+
+## How voice & on-device AI work
+
+Paisa combines native Android speech/OCR/PDF reading with deterministic parsers and an optional offline language model (**Qwen3 0.6B**, `Q4_K_M`, ~378 MB, Apache-2.0, downloaded over Wi-Fi only and verified by exact byte size + `GGUF` magic header).
+
+```mermaid
+flowchart LR
+  V["Voice (English / Hinglish)<br/>Android speech-to-text"] --> P["On-phone rules & parsers"]
+  R["Receipt photo<br/>ML Kit OCR"] --> P
+  S["Statement PDF (password)<br/>On-device PDFBox"] --> P
+  Q["Ask Paisa question<br/>(typed or spoken)"] --> M["Deterministic math & facts"]
+  P --> A["Optional Qwen3 0.6B (offline)<br/>fills gaps only"]
+  M --> G["Numeric, direction & currency<br/>guards (plain-fact fallback)"]
+  A --> G
+  G --> C["User checks & confirms<br/>nothing auto-saves"]
+```
+
+- **Zero audio upload:** speech-to-text runs on your phone; audio never touches a server.
+- **No external AI services:** optional server bill reading (`AI_PROVIDER=local`) runs strictly on a self-hoster's own server and asks permission per photo.
+- **Guarded output:** `numbersGrounded` and `semanticsPreserved` reject any invented figure, flipped trend direction, or swapped currency symbol and fall back cleanly to plain labeled facts.
 
 ## Data privacy and control
 
@@ -51,6 +72,7 @@ All screenshots use fictional data.
 - **Receipts:** supported builds read photos on your phone. If optional server reading is available, Paisa asks before sending each photo to its own server. You can always type instead.
 - **AI:** an optional on-device model can help fill gaps in a draft. You confirm what gets saved. Paisa calculates shares and balances from your records.
 - **Sync:** without an account, your records stay on your phone unless you export or back them up. When you sign in, Paisa syncs people, groups, expenses and payments with its server. Group members can see the expenses and payments you share with them.
+- **Credit card statements:** password-protected statement PDFs are decrypted and parsed locally on Android (never uploaded or logged). Confirmed summaries keep only structured totals, stay out of backups, and remain local-only in the first PDF APK.
 - **Recovery:** export a CSV or save a backup file protected with a passphrase. Keep the passphrase somewhere safe.
 
 Paisa has no ads or behavioral analytics. Payments happen in your UPI app, and you confirm them in Paisa.
@@ -121,9 +143,9 @@ Use disposable databases for backend tests. The fixtures drop and recreate table
 
 ## What we are working on
 
-- **Automated on-device PDF statement review — planned:** manual entry of summary totals works today; choosing a password-protected statement PDF and extracting totals offline awaits a bundled native PDF reader and real-phone testing. PDFs and passwords will never leave the phone.
-- **Optional managed encrypted cloud backup — disabled by default:** server storage scaffolding exists behind `BACKUP_STORAGE_PROVIDER=none`, pending owner approval, cost limits and restore rehearsals.
-- **Real-device testing and Google Play release preparation.**
+- **Automated on-device PDF statement review — built, pending device verification:** bundled native Android module (`apps/android/modules/paisa-pdf-reader`, `pdfbox-android` Apache-2.0) supports password-protected text PDFs with strict size/page/memory bounds and manual-entry fallback. Real-phone testing across Indian bank layouts and Dex/R8 verification remain open before promoting to "Available".
+- **Optional managed encrypted cloud backup — disabled by default:** migrated to the official `vercel-blob` Python SDK with Hobby-safe storage/operation caps, server + client SHA-256 verification, Android `CloudBackup` UI, scheduled cleanup endpoint, and cross-runtime AES-256-GCM restore rehearsal fixture. Stays behind `BACKUP_STORAGE_PROVIDER=none` until the owner enables a private store.
+- **Real-device testing, repository visibility review, and Google Play release preparation.**
 
 [Roadmap](roadmap.md) · [Product guide](docs/product.md) · [API contract](docs/api-contract.md) · [Architecture](docs/architecture.md) · [Publishing guide](play-store/README.md)
 

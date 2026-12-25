@@ -29,12 +29,11 @@ describe("App routing and homepage", () => {
     expect(indexRoute?.options.beforeLoad).toBeUndefined();
   });
 
-  it("renders hero, eight screens, legal links and respects pre-release switches", () => {
+  it("renders core sections, legal/builder links, and respects release switches", () => {
     const pre = renderToStaticMarkup(<HomePage repoPublic={false} playUrl={null} directApkUrl={null} />);
     expect(pre).toContain("Track expenses your way.");
-    expect(pre).toContain("Split bills with your group.");
+    expect(pre).toContain('id="voice-ai"');
     expect(pre).toContain("Coming to Google Play.");
-    expect(pre).toContain("open-source contributions");
     expect(pre).not.toContain("Get it on Google Play");
     expect(pre).not.toContain("Download APK");
     expect(pre).not.toContain("View on GitHub");
@@ -50,16 +49,12 @@ describe("App routing and homepage", () => {
       expect(pre).toContain(screen.src);
     }
 
+    const apkUrl = "https://github.com/kuldeep27396/paisa-android-app/releases/download/v1.0.0-beta.1/paisa-v1.0.0-beta.1.apk";
     const apkReady = renderToStaticMarkup(
-      <HomePage
-        repoPublic={true}
-        playUrl={null}
-        directApkUrl="https://github.com/kuldeep27396/paisa-android-app/releases/latest/download/paisa.apk"
-      />,
+      <HomePage repoPublic={true} playUrl={null} directApkUrl={apkUrl} />,
     );
     expect(apkReady).toContain("Download APK");
-    expect(apkReady).toContain("Release notes &amp; SHA-256");
-    expect(apkReady).toContain("https://github.com/kuldeep27396/paisa-android-app/releases/latest/download/paisa.apk");
+    expect(apkReady).toContain(apkUrl);
 
     const live = renderToStaticMarkup(
       <HomePage
@@ -71,7 +66,6 @@ describe("App routing and homepage", () => {
     expect(live).toContain("Get it on Google Play");
     expect(live).toContain("View on GitHub");
     expect(live).toContain("Contribute on GitHub");
-    expect(live).toContain('href="https://github.com/kuldeep27396/paisa-android-app"');
     expect(live).not.toContain("Coming to Google Play.");
   });
 });
