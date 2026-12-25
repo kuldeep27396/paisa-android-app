@@ -34,4 +34,12 @@ Keep a table row for every pass and fail, including retries.
 
 | Bug ID | First found | Symptom | Root-cause hypothesis | Proposed package/test | Owner |
 |---|---|---|---|---|---|
-| pending | | | | | |
+| P0-1 | 25 Dec | A second account pushing a record id another account already held was refused with "That record belongs to another account." | Server record ids are a global key, not namespaced per owner. Real phones use UUIDs so collisions are implausible; decide whether to namespace as hardening | Package A | Kuldeep/agent |
+| P0-0 | 24 Dec | Deployed invite preview crashed (`AttributeError: 'NoneType'...expires_at`) on unknown tokens | Fixed before this plan (invite now 404s); confirmed resolved by P0 smoke check 2 | Closed | — |
+
+## Evidence log
+
+- **25 Dec, package-0 production smoke (33/33 PASS):** script-driven journey against https://paisa-server.vercel.app with disposable accounts, mirroring the app's API calls: health, unknown invite → 404, sign-up ×2, login, refresh-token rotation (old token replays fail), friend request + accept, push/pull of people/group/expense both directions with per-account id mapping, pending payment → receiver confirm → payer pulls it back, exact lookup + partial lookup refused, CSV export, bill reading cleanly unavailable (reader off in production), voice endpoint 501 by design, password reset + email verification cleanly report email off (SMTP not configured), group invite create/preview/guest claim/relink/double-claim refused, in-app account deletion ×3 and sign-in refused afterwards. New runtime-error check after the smoke: clean.
+- **25 Dec, controlled local checks:** real `get_db()` rolls back failed endpoints and commits successful ones (my earlier suspicion was wrong); the sync auth-retry rule renews once, shares one renewal, and signs out without dangling commits. Baseline: 78 backend + 257 phone + 1 website tests, phone typecheck all pass at `0750f44`.
+- **25 Dec, incident:** an aborted smoke run left three disposable accounts (`paisa-test-<epoch>-{a,b,c}@example.com`) because cleanup came after a crash; the fixed smoke deletes in `finally`, and a bounded cleanup run removed the leftovers.
+
