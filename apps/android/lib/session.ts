@@ -11,6 +11,7 @@ import { SecureStore } from "./device/modules";
 const KEY = "paisa.session.v1";
 
 let session: Session | null = null;
+let signInPending = false;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -21,6 +22,16 @@ const subscribe = (listener: () => void) => {
 const emit = () => {
   for (const listener of listeners) listener();
 };
+
+export const isSignInPending = (): boolean => signInPending;
+export function setSignInPending(pending: boolean): void {
+  if (signInPending === pending) return;
+  signInPending = pending;
+  emit();
+}
+export function useSignInPending(): boolean {
+  return useSyncExternalStore(subscribe, isSignInPending, isSignInPending);
+}
 
 function apply(next: Session | null) {
   session = next;

@@ -168,10 +168,10 @@ export default function RootLayout() {
   // A few milliseconds on Android and web, while storage answers which screens have had their entrance.
   if (!entranceReady || !hydrated || (!fontsLoaded && !fontsFailed)) return null;
 
+  // Native gesture components need this root, and Expo Router does not provide it.
   return (
     <ProviderGate>
-    // Native gesture components need this root, and Expo Router does not provide it.
-    <GestureHandlerRootView style={{ flex: 1 }}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <PreviewErrorReporter>
           <PreviewSafeArea>

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { SecureStore } from "@/lib/device/modules";
-import { useSession } from "@/lib/session";
+import { createAttemptGate, shouldClearProviderSession } from "@/lib/paisa/authFlow";
+import { setSignInPending, useSession, useSignInPending } from "@/lib/session";
 import { CLERK_PUBLISHABLE_KEY, clerkConfigured, isValidEmail } from "@/services/config";
 
 import { GoogleButton } from "./GoogleButton";
@@ -39,21 +40,21 @@ const tokenCache: TokenCache = {
   },
 };
 
-/** A Clerk session left signed in on a shared phone must not outlive the Paisa sign-out. */
+/** A Clerk session left signed in on a shared phone must not outlive the Paisa sign-out or linger outside an active sign-in. */
 function ProviderSessionSync() {
   const { user, isLoaded } = useUser();
   const { signOut } = useAuth();
   const session = useSession();
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
+  const signInPending = useSignInPending();
   useEffect(() => {
-    if (!isLoaded || !user || session) return;
-    // Brief grace for the sign-in itself, which sets the provider session a moment before Paisa's.
-    const timer = setTimeout(() => {
-      if (!sessionRef.current) void signOut().catch(() => {});
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [isLoaded, user, session, signOut]);
+    if (!shouldClearProviderSession({
+      providerLoaded: isLoaded,
+      providerSignedIn: Boolean(user),
+      hasPaisaSession: session !== null,
+      signInPending,
+    })) return;
+    void signOut().catch(() => {});
+  }, [isLoaded, user, session, signInPending, signOut]);
   return null;
 }
 
@@ -77,7 +78,7 @@ interface AuthFlowProps {
   agreed: boolean;
   modeUp: boolean;
   disabled?: boolean;
-  onToken: (token: string) => void;
+  onToken: (token: string) => boolean | void | Promise<boolean | void>;
   onError: (message: string | null) => void;
 }
 
@@ -91,7 +92,15 @@ export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, em
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [emailAddressId, setEmailAddressId] = useState<string | null>(null);
+  const gateRef = useRef(createAttemptGate());
   const isLoaded = signInLoaded && signUpLoaded;
+
+  useEffect(() => {
+    const gate = gateRef.current;
+    return () => {
+      gate.cancel();
+    };
+  }, []);
 
   const startSignUp = async (identifier: string) => {
     if (!signUp) throw new Error("Sign-up is still loading. Try again in a moment.");
@@ -148,23 +157,40 @@ export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, em
     if (!code.trim()) return onError("Enter the code from your email");
     const activate = flow === "up" ? setSignUpActive : setSignInActive;
     if (!activate || !signIn || !signUp) return onError("Sign-in is still loading. Try again in a moment.");
+    const attemptId = gateRef.current.begin();
+    if (attemptId === null) return;
     setBusy(true);
+    setSignInPending(true);
+    let keepPending = false;
     try {
       const attempt = flow === "up"
         ? await signUp.attemptEmailAddressVerification({ code: code.trim() })
         : await signIn.attemptFirstFactor({ strategy: "email_code", code: code.trim() });
+      if (!gateRef.current.isActive(attemptId)) return;
       if (attempt.status !== "complete") {
         onError("That code did not sign you in. Check it and try again.");
         return;
       }
       await activate({ session: attempt.createdSessionId });
+      if (!gateRef.current.isActive(attemptId)) return;
       const token = await getToken();
-      if (!token) onError("Sign-in did not finish. Try again.");
-      else onToken(token);
+      if (!gateRef.current.isActive(attemptId)) return;
+      if (!token) {
+        onError("Sign-in did not finish. Try again.");
+        return;
+      }
+      keepPending = (await onToken(token)) === true;
     } catch (e) {
-      onError(providerMessage(e, "That code did not sign you in. Check it and try again."));
+      if (gateRef.current.isActive(attemptId)) {
+        onError(providerMessage(e, "That code did not sign you in. Check it and try again."));
+      }
     } finally {
-      setBusy(false);
+      if (gateRef.current.finish(attemptId)) {
+        setBusy(false);
+        if (!keepPending) setSignInPending(false);
+      } else if (!keepPending) {
+        setSignInPending(false);
+      }
     }
   };
 
@@ -206,13 +232,26 @@ export function ProviderGoogleButton({ agreed, modeUp, disabled, onToken, onErro
   const { setActive } = useSignIn();
   const { getToken } = useAuth();
   const [busy, setBusy] = useState(false);
+  const gateRef = useRef(createAttemptGate());
+
+  useEffect(() => {
+    const gate = gateRef.current;
+    return () => {
+      gate.cancel();
+    };
+  }, []);
 
   const press = async () => {
     if (modeUp && !agreed) return onError("Accept the Terms and Privacy Policy to create an account");
     onError(null);
+    const attemptId = gateRef.current.begin();
+    if (attemptId === null) return;
     setBusy(true);
+    setSignInPending(true);
+    let keepPending = false;
     try {
       const flow = await startSSOFlow({ strategy: "oauth_google" });
+      if (!gateRef.current.isActive(attemptId)) return;
       if (!flow.createdSessionId) {
         onError("Google sign-in was cancelled.");
         return;
@@ -223,13 +262,25 @@ export function ProviderGoogleButton({ agreed, modeUp, disabled, onToken, onErro
         return;
       }
       await activate({ session: flow.createdSessionId });
+      if (!gateRef.current.isActive(attemptId)) return;
       const token = await getToken();
-      if (!token) onError("Sign-in did not finish. Try again.");
-      else onToken(token);
+      if (!gateRef.current.isActive(attemptId)) return;
+      if (!token) {
+        onError("Sign-in did not finish. Try again.");
+        return;
+      }
+      keepPending = (await onToken(token)) === true;
     } catch (e) {
-      onError(providerMessage(e, "Google sign-in did not work. Try again."));
+      if (gateRef.current.isActive(attemptId)) {
+        onError(providerMessage(e, "Google sign-in did not work. Try again."));
+      }
     } finally {
-      setBusy(false);
+      if (gateRef.current.finish(attemptId)) {
+        setBusy(false);
+        if (!keepPending) setSignInPending(false);
+      } else if (!keepPending) {
+        setSignInPending(false);
+      }
     }
   };
 

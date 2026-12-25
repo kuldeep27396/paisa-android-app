@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -14,7 +14,7 @@ import { success } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import * as svc from "@/lib/paisa/services";
 import { currentBookOwner, GUEST_OWNER, hasCurrentBookRecords, storedBookExists, useDb } from "@/lib/paisa/store";
-import { startSession, type BookMode } from "@/lib/session";
+import { setSignInPending, startSession, type BookMode } from "@/lib/session";
 import { refreshFromServer, runSync } from "@/lib/sync";
 import { api, messageOf, type Session } from "@/services/api";
 import { clerkConfigured, isValidEmail, MIN_PASSWORD } from "@/services/config";
@@ -40,14 +40,21 @@ export default function SignIn() {
   /** A signed-in account is waiting on the choice about the records already on this phone. */
   const [pending, setPending] = useState<Session | null>(null);
 
+  useEffect(() => () => {
+    setSignInPending(false);
+  }, []);
+
   const complete = async (session: Session, mode: BookMode) => {
     setError(null);
     try {
       await startSession(session, mode);
     } catch (e) {
+      setSignInPending(false);
       setError(messageOf(e));
       return;
     }
+    setPending(null);
+    setSignInPending(false);
     success();
     void runSync();
     void refreshFromServer();
@@ -57,14 +64,16 @@ export default function SignIn() {
     else router.replace("/");
   };
 
-  const finish = async (session: Session) => {
+  const finish = async (session: Session): Promise<boolean> => {
     // Records on this phone under no account are never silently handed to the account signing in:
     // the person chooses, and both books are kept either way.
     if (currentBookOwner() === GUEST_OWNER && currentBookOwner() !== session.user.id && hasCurrentBookRecords()) {
       setPending(session);
-      return;
+      setSignInPending(true);
+      return true;
     }
     await complete(session, "switch");
+    return false;
   };
 
   const withEmail = async () => {
@@ -99,16 +108,21 @@ export default function SignIn() {
     }
   };
 
-  /** A provider session token exchanged for a Paisa session. */
-  const withClerkToken = async (token: string) => {
+  /** A provider session token exchanged for a Paisa session. Returns true when waiting at guest-book choice. */
+  const withClerkToken = async (token: string): Promise<boolean> => {
     setError(null);
     setBusy("google");
+    setSignInPending(true);
+    let waiting = false;
     try {
-      await finish(await api.signInWithClerk({ token, termsAccepted: agreed }));
+      waiting = await finish(await api.signInWithClerk({ token, termsAccepted: agreed }));
+      return waiting;
     } catch (e) {
       setError(messageOf(e));
+      return false;
     } finally {
       setBusy(null);
+      if (!waiting) setSignInPending(false);
     }
   };
 
@@ -156,7 +170,7 @@ export default function SignIn() {
                   </Button>
                 </>
               )}
-              <Button variant="ghost" className="min-h-[44px]" onPress={() => setPending(null)}>
+              <Button variant="ghost" className="min-h-[44px]" onPress={() => { setPending(null); setSignInPending(false); }}>
                 Cancel
               </Button>
               <Text className="text-[13px] leading-[18px] text-muted-foreground">Either way, nothing is deleted. The other book opens again when its owner signs in.</Text>
@@ -165,7 +179,7 @@ export default function SignIn() {
             <>
           <DemoNote>Demo mode: no server is connected yet. Any email and password will work, and nothing leaves this phone.</DemoNote>
           {clerkConfigured ? (
-            <ProviderGoogleButton agreed={agreed} modeUp={mode === "up"} disabled={busy === "email"} onToken={(token) => void withClerkToken(token)} onError={setError} />
+            <ProviderGoogleButton agreed={agreed} modeUp={mode === "up"} disabled={busy === "email"} onToken={(token) => withClerkToken(token)} onError={setError} />
           ) : null}
           <SegmentedControl options={MODES} value={mode} onChange={(value) => { setMode(value); setError(null); setNotice(null); }} />
           {mode === "up" ? (
@@ -213,7 +227,7 @@ export default function SignIn() {
             </Button>
           ) : null}
           {clerkConfigured ? (
-            <EmailCodeSignIn email={email} agreed={agreed} modeUp={mode === "up"} disabled={busy !== null} onToken={(token) => void withClerkToken(token)} onError={setError} />
+            <EmailCodeSignIn email={email} agreed={agreed} modeUp={mode === "up"} disabled={busy !== null} onToken={(token) => withClerkToken(token)} onError={setError} />
           ) : null}
           {notice ? (
             <Text accessibilityRole="alert" className="text-[15px] leading-[20px] text-foreground">
