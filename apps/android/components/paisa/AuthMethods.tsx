@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ClerkProvider, useAuth, useSignIn, useSSO, useUser, type TokenCache } from "@clerk/clerk-expo";
+import { ClerkProvider, useAuth, useSignIn, useSignUp, useSSO, useUser, type TokenCache } from "@clerk/clerk-expo";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -81,34 +81,61 @@ interface AuthFlowProps {
   onError: (message: string | null) => void;
 }
 
-/** "Email me a sign-in code": the provider sends a one-time code to the address typed above; no password needed. */
+/** "Email me a sign-in code": sends a one-time code to the address above; works for both sign-in and new sign-up. */
 export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, email }: AuthFlowProps & { email: string }) {
-  const { signIn, isLoaded, setActive } = useSignIn();
+  const { signIn, isLoaded: signInLoaded, setActive: setSignInActive } = useSignIn();
+  const { signUp, isLoaded: signUpLoaded, setActive: setSignUpActive } = useSignUp();
   const { getToken } = useAuth();
-  const [started, setStarted] = useState(false);
+  const [flow, setFlow] = useState<"in" | "up" | null>(null);
   const [sentTo, setSentTo] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [emailAddressId, setEmailAddressId] = useState<string | null>(null);
+  const isLoaded = signInLoaded && signUpLoaded;
+
+  const startSignUp = async (identifier: string) => {
+    if (!signUp) throw new Error("Sign-up is still loading. Try again in a moment.");
+    await signUp.create({ emailAddress: identifier });
+    await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+    setFlow("up");
+    setEmailAddressId(null);
+    setSentTo(identifier);
+  };
 
   const send = async () => {
     if (modeUp && !agreed) return onError("Accept the Terms and Privacy Policy to create an account");
     const identifier = email.trim();
     if (!isValidEmail(identifier)) return onError("Enter your email address first, then tap Email me a sign-in code");
     onError(null);
-    const si = signIn;
-    if (!si) return onError("Sign-in is still loading. Try again in a moment.");
+    if (!signIn || !signUp) return onError("Sign-in is still loading. Try again in a moment.");
     setBusy(true);
     try {
-      if (started && emailAddressId && identifier === sentTo) {
-        await si.prepareFirstFactor({ strategy: "email_code", emailAddressId });
+      if (flow === "up" && identifier === sentTo) {
+        await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      } else if (flow === "in" && emailAddressId && identifier === sentTo) {
+        await signIn.prepareFirstFactor({ strategy: "email_code", emailAddressId });
+      } else if (modeUp) {
+        await startSignUp(identifier);
       } else {
-        const attempt = await si.create({ identifier, strategy: "email_code" });
-        const factor = attempt.supportedFirstFactors?.find((f) => f.strategy === "email_code") as unknown as { emailAddressId?: string } | undefined;
-        setEmailAddressId(factor?.emailAddressId ?? null);
+        try {
+          const attempt = await signIn.create({ identifier, strategy: "email_code" });
+          const factor = attempt.supportedFirstFactors?.find((f) => f.strategy === "email_code") as unknown as { emailAddressId?: string } | undefined;
+          setEmailAddressId(factor?.emailAddressId ?? null);
+          setFlow("in");
+          setSentTo(identifier);
+        } catch (err) {
+          const codeName = (err as { errors?: { code?: string }[] } | null)?.errors?.[0]?.code;
+          if (codeName === "form_identifier_not_found") {
+            if (!agreed) {
+              onError("No account uses that email yet. Switch to Create account and accept the Terms to sign up.");
+              return;
+            }
+            await startSignUp(identifier);
+          } else {
+            throw err;
+          }
+        }
       }
-      setSentTo(identifier);
-      setStarted(true);
     } catch (e) {
       onError(providerMessage(e, "That code could not be sent. Try again."));
     } finally {
@@ -119,12 +146,13 @@ export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, em
   const verify = async () => {
     onError(null);
     if (!code.trim()) return onError("Enter the code from your email");
-    const si = signIn;
-    const activate = setActive;
-    if (!si || !activate) return onError("Sign-in is still loading. Try again in a moment.");
+    const activate = flow === "up" ? setSignUpActive : setSignInActive;
+    if (!activate || !signIn || !signUp) return onError("Sign-in is still loading. Try again in a moment.");
     setBusy(true);
     try {
-      const attempt = await si.attemptFirstFactor({ strategy: "email_code", code: code.trim() });
+      const attempt = flow === "up"
+        ? await signUp.attemptEmailAddressVerification({ code: code.trim() })
+        : await signIn.attemptFirstFactor({ strategy: "email_code", code: code.trim() });
       if (attempt.status !== "complete") {
         onError("That code did not sign you in. Check it and try again.");
         return;
@@ -140,7 +168,7 @@ export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, em
     }
   };
 
-  if (!started) {
+  if (flow === null) {
     return (
       <Button variant="tinted" className="min-h-[52px]" disabled={disabled || busy || !isLoaded} onPress={() => void send()}>
         {busy ? "Sending…" : "Email me a sign-in code"}
