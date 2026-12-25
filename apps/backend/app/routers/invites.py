@@ -53,7 +53,7 @@ def _guest_slots(db: Session, group_id: str) -> list[dict]:
 
 @router.post("")
 def create(body: InviteIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
-    earlier = once.earlier(db, user.id, "invite")
+    earlier = once.earlier(db, user.id, "invite", body.model_dump())
     if earlier is not None:
         return earlier
     require_terms(user)
@@ -68,7 +68,7 @@ def create(body: InviteIn, db: DbSession, once: Once = Depends(), user: User = D
         group_id = group.id
     invite = Invite(token=secrets.token_urlsafe(18), kind=body.kind, inviter_id=user.id, group_id=group_id, expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().invite_days))
     db.add(invite)
-    return once.remember(db, user.id, "invite", {"token": invite.token, "kind": invite.kind, "group_id": invite.group_id, "expires_at": _iso(invite.expires_at)})
+    return once.remember(db, user.id, "invite", {"token": invite.token, "kind": invite.kind, "group_id": invite.group_id, "expires_at": _iso(invite.expires_at)}, body.model_dump())
 
 
 @router.get("/{token}")
@@ -90,7 +90,7 @@ def preview(token: str, db: DbSession, viewer: User | None = Depends(optional_us
 
 @router.post("/{token}/claim")
 def claim(token: str, body: ClaimIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
-    earlier = once.earlier(db, user.id, f"claim:{token}")
+    earlier = once.earlier(db, user.id, f"claim:{token}", body.model_dump())
     if earlier is not None:
         return earlier
     invite = _live(db, token)
@@ -127,4 +127,4 @@ def claim(token: str, body: ClaimIn, db: DbSession, once: Once = Depends(), user
             seq = next_seq(db)
             group.seq = seq
             touch_group_records(db, group.id, seq)
-    return once.remember(db, user.id, f"claim:{token}", {"friend": friend_out(inviter), "group_id": invite.group_id, "claimed_guest_id": claimed})
+    return once.remember(db, user.id, f"claim:{token}", {"friend": friend_out(inviter), "group_id": invite.group_id, "claimed_guest_id": claimed}, body.model_dump())

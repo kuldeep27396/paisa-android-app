@@ -51,7 +51,7 @@ class RequestIn(BaseModel):
 
 @router.post("/requests")
 def send_request(body: RequestIn, db: DbSession, once: Once = Depends(), user: User = Depends(current_user)):
-    earlier = once.earlier(db, user.id, "friend-request")
+    earlier = once.earlier(db, user.id, "friend-request", body.model_dump())
     if earlier is not None:
         return earlier
     require_terms(user)
@@ -77,7 +77,7 @@ def send_request(body: RequestIn, db: DbSession, once: Once = Depends(), user: U
         db.add(row)
         db.flush()
     answer = request_out(row, user, db)
-    return once.remember(db, user.id, "friend-request", {"id": answer["id"], "user": answer["user"], "created_at": answer["created_at"]})
+    return once.remember(db, user.id, "friend-request", {"id": answer["id"], "user": answer["user"], "created_at": answer["created_at"]}, body.model_dump())
 
 
 @router.post("/requests/{request_id}/{answer}")

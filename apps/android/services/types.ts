@@ -184,7 +184,7 @@ export interface Api {
   clearAiHistory(): Promise<void>;
   deleteMe(reauthToken: string): Promise<void>;
 
-  pushChange(entity: SyncEntity, idempotencyKey: string): Promise<void>;
+  pushChange(entity: SyncEntity, idempotencyKey: string, expectedRevision?: number): Promise<{ revision?: number; kept?: string; unchanged?: boolean } | void>;
   /** Everything that changed on the server since `since` (the cursor of the last pull), for this person and what is shared with them. */
   pullSync(since?: string): Promise<PullPage>;
   listIncomingPayments(): Promise<IncomingPayment[]>;

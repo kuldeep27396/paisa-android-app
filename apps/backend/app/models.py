@@ -70,6 +70,7 @@ class Person(Base):
     upi_vpa: Mapped[str | None] = mapped_column(String(320))
     updated_at: Mapped[str] = mapped_column(String(40))
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
     seq: Mapped[int] = mapped_column(Integer, index=True)
 
 
@@ -85,6 +86,7 @@ class Group(Base):
     trip_end_date: Mapped[str | None] = mapped_column(String(10))
     updated_at: Mapped[str] = mapped_column(String(40))
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
     seq: Mapped[int] = mapped_column(Integer, index=True)
 
 
@@ -118,6 +120,7 @@ class Expense(Base):
     items: Mapped[list | None] = mapped_column(JSON)
     updated_at: Mapped[str] = mapped_column(String(40))
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
     seq: Mapped[int] = mapped_column(Integer, index=True)
 
 
@@ -136,6 +139,7 @@ class Settlement(Base):
     note: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[str] = mapped_column(String(40))
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
     seq: Mapped[int] = mapped_column(Integer, index=True)
 
 
@@ -167,6 +171,7 @@ class IdempotentAnswer(Base):
     user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     route: Mapped[str] = mapped_column(String(120))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
     body: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

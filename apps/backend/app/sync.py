@@ -114,16 +114,57 @@ class Book:
         return row
 
 
+def parse_utc(value: str) -> datetime | None:
+    raw = value.strip()
+    if not raw:
+        return None
+    iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def normalize_updated_at(value: object) -> str:
+    if value is None or value == "":
+        return now_iso()
+    if not isinstance(value, str):
+        raise refuse("The update timestamp was not valid.")
+    dt = parse_utc(value)
+    if dt is None:
+        raise refuse("The update timestamp was not valid.")
+    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def is_stale(row, body: dict) -> bool:
-    """True when the server already holds a newer version than the one being sent; the newer one is kept."""
+    """True when the server already holds a newer version than the one being sent; compares in UTC."""
     sent = body.get("updated_at")
-    return row is not None and isinstance(sent, str) and bool(row.updated_at) and sent < row.updated_at
+    if row is None or not isinstance(sent, str) or not row.updated_at:
+        return False
+    sent_dt = parse_utc(sent)
+    row_dt = parse_utc(row.updated_at)
+    if sent_dt is not None and row_dt is not None:
+        return sent_dt < row_dt
+    return sent < row.updated_at
+
+
+def check_expected_revision(row, body: dict) -> None:
+    """Optimistic concurrency guard: when a client sends expected_revision, stale writes fail with 409."""
+    if row is None or "expected_revision" not in body or body["expected_revision"] is None:
+        return
+    expected = body["expected_revision"]
+    if not isinstance(expected, int) or isinstance(expected, bool) or expected < 1:
+        raise refuse("The expected revision was not valid.")
+    if expected != row.revision:
+        raise refuse("This record changed on another device. Pull the latest version and try again.", 409)
 
 
 def keep_server_copy(db: Session, row) -> dict:
     # Stamped again so the phone that sent the older version receives the kept one on its next pull.
+    # Feed `seq` advances without inventing a new business `revision`.
     row.seq = next_seq(db)
-    return {"ok": True, "kept": "server"}
+    return {"ok": True, "kept": "server", "revision": row.revision}
 
 
 def group_access(db: Session, user: User, group: Group) -> bool:
@@ -187,6 +228,7 @@ def push_person(db: Session, user: User, person_id: str, body: dict) -> dict:
     row = db.get(Person, person_id)
     if row is not None and row.owner_id != user.id:
         raise refuse("That record belongs to another account.", 409)
+    check_expected_revision(row, body)
     if is_stale(row, body):
         return keep_server_copy(db, row)
     me = user_key(user.id)
@@ -206,30 +248,38 @@ def push_person(db: Session, user: User, person_id: str, body: dict) -> dict:
     name = name.strip()[:120] if isinstance(name, str) and name.strip() else (row.display_name if row else "Someone")
     upi = body.get("upi_vpa") if isinstance(body.get("upi_vpa"), str) and body.get("upi_vpa") else None
     deleted = body.get("deleted") is True
-    seq = next_seq(db)
+    updated_at = normalize_updated_at(body.get("updated_at"))
     if row is None:
         if deleted:
             return {"ok": True}
-        row = Person(id=person_id, owner_id=user.id, display_name=name, is_me=canon == me, canon=canon, upi_vpa=upi, updated_at=body.get("updated_at") or now_iso(), deleted=False, seq=seq)
+        row = Person(id=person_id, owner_id=user.id, display_name=name, is_me=canon == me, canon=canon, upi_vpa=upi, updated_at=updated_at, deleted=False, revision=1, seq=next_seq(db))
         db.add(row)
-        return {"ok": True}
+        return {"ok": True, "revision": row.revision}
+    unchanged = (
+        row.display_name == name and row.upi_vpa == upi and row.is_me == (canon == me)
+        and row.canon == canon and row.deleted == deleted
+    )
+    if unchanged:
+        return {"ok": True, "revision": row.revision, "unchanged": True}
+    seq = next_seq(db)
     if row.canon == own_guest and canon != own_guest:
         db.flush()
         relink(db, own_guest, canon)
     renamed = row.display_name != name or row.upi_vpa != upi
     row.display_name, row.upi_vpa, row.is_me, row.canon, row.deleted = name, upi, canon == me, canon, deleted
-    row.updated_at, row.seq = body.get("updated_at") or now_iso(), seq
+    row.updated_at, row.seq, row.revision = updated_at, seq, row.revision + 1
     if renamed and canon == own_guest:
         # Other members' copies of this guest follow the name its owner gives it.
         for copy in db.query(Person).filter(Person.canon == own_guest, Person.owner_id != user.id):
             copy.display_name, copy.upi_vpa, copy.seq = name, upi, seq
-    return {"ok": True}
+    return {"ok": True, "revision": row.revision}
 
 
 def push_group(db: Session, user: User, group_id: str, body: dict) -> dict:
     row = db.get(Group, group_id)
     if row is not None and not group_access(db, user, row):
         raise refuse("That group could not be found.", 404)
+    check_expected_revision(row, body)
     if is_stale(row, body):
         return keep_server_copy(db, row)
     deleted = body.get("deleted") is True
@@ -245,22 +295,36 @@ def push_group(db: Session, user: User, group_id: str, body: dict) -> dict:
     canons = list(dict.fromkeys(book.canon_of(pid) for pid in member_ids))
     name = body.get("name")
     name = name.strip()[:120] if isinstance(name, str) and name.strip() else (row.name if row else "Group")
+    emoji = body.get("emoji") if isinstance(body.get("emoji"), str) else None
+    simplify_debts = body.get("simplify_debts") is not False
+    archived = body.get("archived") is True
+    trip_start = body.get("trip_start_date")
+    trip_end = body.get("trip_end_date")
+    updated_at = normalize_updated_at(body.get("updated_at"))
+    members = {m.canon: m for m in db.query(GroupMember).filter(GroupMember.group_id == group_id)} if row is not None else {}
+    before = {canon for canon, m in members.items() if m.active}
+    if row is not None:
+        unchanged = (
+            row.name == name and row.emoji == emoji and row.simplify_debts == simplify_debts
+            and row.archived == archived and row.trip_start_date == trip_start
+            and row.trip_end_date == trip_end and row.deleted == deleted and before == set(canons)
+        )
+        if unchanged:
+            return {"ok": True, "revision": row.revision, "unchanged": True}
     seq = next_seq(db)
     values = dict(
-        name=name, emoji=body.get("emoji") if isinstance(body.get("emoji"), str) else None,
-        simplify_debts=body.get("simplify_debts") is not False, archived=body.get("archived") is True,
-        trip_start_date=body.get("trip_start_date"), trip_end_date=body.get("trip_end_date"),
-        updated_at=body.get("updated_at") or now_iso(), deleted=deleted, seq=seq,
+        name=name, emoji=emoji, simplify_debts=simplify_debts, archived=archived,
+        trip_start_date=trip_start, trip_end_date=trip_end,
+        updated_at=updated_at, deleted=deleted, seq=seq,
     )
     if row is None:
-        row = Group(id=group_id, owner_id=user.id, **values)
+        row = Group(id=group_id, owner_id=user.id, revision=1, **values)
         db.add(row)
         db.flush()
     else:
         for field, value in values.items():
             setattr(row, field, value)
-    members = {m.canon: m for m in db.query(GroupMember).filter(GroupMember.group_id == group_id)}
-    before = {canon for canon, m in members.items() if m.active}
+        row.revision += 1
     for canon in canons:
         if canon in members:
             members[canon].active = True
@@ -271,7 +335,7 @@ def push_group(db: Session, user: User, group_id: str, body: dict) -> dict:
             member.active = False
     if before != set(canons):
         touch_group_records(db, group_id, seq)
-    return {"ok": True}
+    return {"ok": True, "revision": row.revision}
 
 
 def _reachable_group(db: Session, user: User, group_id: object) -> Group:
@@ -292,11 +356,16 @@ def push_expense(db: Session, user: User, expense_id: str, body: dict) -> dict:
     row = db.get(Expense, expense_id)
     if row is not None and not expense_access(db, user, row):
         raise refuse("That expense could not be found.", 404)
+    check_expected_revision(row, body)
     if is_stale(row, body):
         return keep_server_copy(db, row)
+    updated_at = normalize_updated_at(body.get("updated_at"))
     if body.get("deleted") is True:
         if row is not None:
-            row.deleted, row.seq, row.updated_at = True, next_seq(db), body.get("updated_at") or now_iso()
+            if row.deleted:
+                return {"ok": True, "revision": row.revision, "unchanged": True}
+            row.deleted, row.seq, row.updated_at, row.revision = True, next_seq(db), updated_at, row.revision + 1
+            return {"ok": True, "revision": row.revision}
         return {"ok": True}
     group_id = body.get("group_id")
     if group_id is not None:
@@ -330,21 +399,35 @@ def push_expense(db: Session, user: User, expense_id: str, body: dict) -> dict:
                 raise refuse("One of the bill's lines was not understood.")
             items.append({"name": item["name"][:200], "amount_minor": item["amount_minor"], "members": [book.canon_of(pid) for pid in item["member_ids"]]})
     title = body.get("title")
+    clean_title = title.strip()[:300] if isinstance(title, str) and title.strip() else "Expense"
+    currency = body.get("currency") if isinstance(body.get("currency"), str) and len(body["currency"]) == 3 else "INR"
+    payer = book.canon_of(body.get("payer_id"))
+    note = body.get("note") if isinstance(body.get("note"), str) else None
+    source = body.get("source") if body.get("source") in SOURCES else "manual"
+    category = body.get("category")[:80] if isinstance(body.get("category"), str) and body.get("category") else None
+    if row is not None:
+        unchanged = (
+            row.group_id == group_id and row.title == clean_title and row.amount_minor == amount
+            and row.currency == currency and row.payer == payer and row.split_method == method
+            and row.shares == shares and row.date == body["date"] and row.note == note
+            and row.source == source and row.category == category and row.items == items and row.deleted is False
+        )
+        if unchanged:
+            return {"ok": True, "revision": row.revision, "unchanged": True}
     values = dict(
-        group_id=group_id, title=title.strip()[:300] if isinstance(title, str) and title.strip() else "Expense", amount_minor=amount,
-        currency=body.get("currency") if isinstance(body.get("currency"), str) and len(body["currency"]) == 3 else "INR",
-        payer=book.canon_of(body.get("payer_id")), split_method=method, shares=shares, date=body["date"],
-        note=body.get("note") if isinstance(body.get("note"), str) else None,
-        source=body.get("source") if body.get("source") in SOURCES else "manual",
-        category=body.get("category")[:80] if isinstance(body.get("category"), str) and body.get("category") else None,
-        items=items, updated_at=body.get("updated_at") or now_iso(), deleted=False, seq=next_seq(db),
+        group_id=group_id, title=clean_title, amount_minor=amount, currency=currency,
+        payer=payer, split_method=method, shares=shares, date=body["date"],
+        note=note, source=source, category=category, items=items,
+        updated_at=updated_at, deleted=False, seq=next_seq(db),
     )
     if row is None:
-        db.add(Expense(id=expense_id, owner_id=user.id, **values))
+        row = Expense(id=expense_id, owner_id=user.id, revision=1, **values)
+        db.add(row)
     else:
         for field, value in values.items():
             setattr(row, field, value)
-    return {"ok": True}
+        row.revision += 1
+    return {"ok": True, "revision": row.revision}
 
 
 def settlement_access(db: Session, user: User, row: Settlement) -> bool:
@@ -356,11 +439,16 @@ def push_settlement(db: Session, user: User, settlement_id: str, body: dict) -> 
     row = db.get(Settlement, settlement_id)
     if row is not None and not settlement_access(db, user, row):
         raise refuse("That payment could not be found.", 404)
+    check_expected_revision(row, body)
     if is_stale(row, body):
         return keep_server_copy(db, row)
+    updated_at = normalize_updated_at(body.get("updated_at"))
     if body.get("deleted") is True:
         if row is not None:
-            row.deleted, row.seq, row.updated_at = True, next_seq(db), body.get("updated_at") or now_iso()
+            if row.deleted:
+                return {"ok": True, "revision": row.revision, "unchanged": True}
+            row.deleted, row.seq, row.updated_at, row.revision = True, next_seq(db), updated_at, row.revision + 1
+            return {"ok": True, "revision": row.revision}
         return {"ok": True}
     group_id = body.get("group_id")
     if not isinstance(group_id, str) or not group_id:
@@ -381,20 +469,34 @@ def push_settlement(db: Session, user: User, settlement_id: str, body: dict) -> 
         # Only the person who was to receive the money can say it arrived. Nothing is settled on the payer's word alone.
         return keep_server_copy(db, row)
     book = Book(db, user)
-    values = dict(
-        group_id=group_id, from_canon=book.canon_of(body.get("from_id")), to_canon=book.canon_of(body.get("to_id")), amount_minor=amount,
-        currency=body.get("currency") if isinstance(body.get("currency"), str) and len(body["currency"]) == 3 else "INR",
-        status=status, utr=body.get("utr")[:32] if isinstance(body.get("utr"), str) and body.get("utr") else None, date=body["date"],
-        note=body.get("note") if isinstance(body.get("note"), str) else None, updated_at=body.get("updated_at") or now_iso(), deleted=False, seq=next_seq(db),
-    )
-    if values["from_canon"] == values["to_canon"]:
+    from_canon = book.canon_of(body.get("from_id"))
+    to_canon = book.canon_of(body.get("to_id"))
+    if from_canon == to_canon:
         raise refuse("A payment needs two different people.")
+    currency = body.get("currency") if isinstance(body.get("currency"), str) and len(body["currency"]) == 3 else "INR"
+    utr = body.get("utr")[:32] if isinstance(body.get("utr"), str) and body.get("utr") else None
+    note = body.get("note") if isinstance(body.get("note"), str) else None
+    if row is not None:
+        unchanged = (
+            row.group_id == group_id and row.from_canon == from_canon and row.to_canon == to_canon
+            and row.amount_minor == amount and row.currency == currency and row.status == status
+            and row.utr == utr and row.date == body["date"] and row.note == note and row.deleted is False
+        )
+        if unchanged:
+            return {"ok": True, "revision": row.revision, "unchanged": True}
+    values = dict(
+        group_id=group_id, from_canon=from_canon, to_canon=to_canon, amount_minor=amount,
+        currency=currency, status=status, utr=utr, date=body["date"],
+        note=note, updated_at=updated_at, deleted=False, seq=next_seq(db),
+    )
     if row is None:
-        db.add(Settlement(id=settlement_id, owner_id=user.id, **values))
+        row = Settlement(id=settlement_id, owner_id=user.id, revision=1, **values)
+        db.add(row)
     else:
         for field, value in values.items():
             setattr(row, field, value)
-    return {"ok": True}
+        row.revision += 1
+    return {"ok": True, "revision": row.revision}
 
 
 PUSH = {"people": push_person, "groups": push_group, "expenses": push_expense, "settlements": push_settlement}
@@ -459,18 +561,18 @@ def pull(db: Session, user: User, since: str | None) -> dict:
     out_groups = [{
         "id": g.id, "name": g.name, "emoji": g.emoji, "simplify_debts": g.simplify_debts, "archived": g.archived,
         "member_ids": [] if g.id in gone else sorted(book.id_of(m.canon) for m in db.query(GroupMember).filter(GroupMember.group_id == g.id, GroupMember.active.is_(True))),
-        "trip_start_date": g.trip_start_date, "trip_end_date": g.trip_end_date, "updated_at": g.updated_at, "deleted": g.deleted or g.id in gone,
+        "trip_start_date": g.trip_start_date, "trip_end_date": g.trip_end_date, "updated_at": g.updated_at, "deleted": g.deleted or g.id in gone, "revision": g.revision,
     } for g in sorted(group_rows.values(), key=lambda g: (g.seq, g.id))]
     out_expenses = [{
         "id": e.id, "group_id": e.group_id, "title": e.title, "amount_minor": e.amount_minor, "currency": e.currency, "payer_id": book.id_of(e.payer),
         "split_method": e.split_method, "shares": [{"member_id": book.id_of(s["member"]), "owed_minor": s["owed_minor"], "split_value": s.get("split_value")} for s in e.shares],
         "date": e.date, "note": e.note, "source": e.source, "category": e.category,
         "items": None if e.items is None else [{"name": i["name"], "amount_minor": i["amount_minor"], "member_ids": [book.id_of(m) for m in i["members"]]} for i in e.items],
-        "updated_at": e.updated_at, "deleted": e.deleted,
+        "updated_at": e.updated_at, "deleted": e.deleted, "revision": e.revision,
     } for e in expenses]
     out_payments = [{
         "id": s.id, "group_id": s.group_id, "from_id": book.id_of(s.from_canon), "to_id": book.id_of(s.to_canon), "amount_minor": s.amount_minor, "currency": s.currency,
-        "status": s.status, "utr": s.utr, "date": s.date, "note": s.note, "updated_at": s.updated_at, "deleted": s.deleted,
+        "status": s.status, "utr": s.utr, "date": s.date, "note": s.note, "updated_at": s.updated_at, "deleted": s.deleted, "revision": s.revision,
     } for s in payments]
 
     # People come with every page that mentions them, whether or not they changed, so no record arrives before its people.
@@ -494,6 +596,6 @@ def pull(db: Session, user: User, since: str | None) -> dict:
             "id": person.id, "display_name": person.display_name, "is_me": person.is_me, "is_guest": not person.is_me and linked is None,
             "linked_user_id": linked, "username": account.username if account is not None and shown else None,
             "upi_vpa": (account.upi_vpa or person.upi_vpa) if account is not None and shown else (None if account is not None else person.upi_vpa),
-            "updated_at": person.updated_at, "deleted": person.deleted,
+            "updated_at": person.updated_at, "deleted": person.deleted, "revision": person.revision,
         })
     return {"cursor": str(upper), "people": out_people, "groups": out_groups, "expenses": out_expenses, "settlements": out_payments, "has_more": has_more}

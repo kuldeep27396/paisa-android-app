@@ -62,9 +62,33 @@ export function runSync(options: { join?: boolean } = {}): Promise<void> {
         const keyed = idempotencyKeyFor(db, next, newIdempotencyKey);
         if (keyed.db !== db) act(() => keyed.db);
         try {
-          await api.pushChange(next, keyed.key);
+          const expectedRevision = db.sync?.revisions?.[next.key];
+          const res = await api.pushChange(next, keyed.key, expectedRevision);
           if (!stillCurrent()) break;
-          act((current) => markSynced(current, next));
+          if (res && res.kept === "server") {
+            // Another device holds a newer revision; leave draft intact for pull/review and mark conflict.
+            act((current) => {
+              const sync = current.sync ?? { synced: {}, keys: {} };
+              return {
+                ...current,
+                sync: {
+                  ...sync,
+                  revisions: res.revision ? { ...(sync.revisions ?? {}), [next.key]: res.revision } : sync.revisions,
+                  issues: {
+                    ...(sync.issues ?? {}),
+                    [next.key]: { version: next.version, kind: "conflict", reason: "Changed on another device. Refresh to review.", attempts: 1, nextRetryAt: 0 },
+                  },
+                },
+              };
+            });
+            continue;
+          }
+          act((current) => {
+            const updated = markSynced(current, next);
+            if (!res || typeof res.revision !== "number") return updated;
+            const sync = updated.sync ?? { synced: {}, keys: {} };
+            return { ...updated, sync: { ...sync, revisions: { ...(sync.revisions ?? {}), [next.key]: res.revision } } };
+          });
         } catch (error) {
           if (!stillCurrent()) break;
           failed = true;

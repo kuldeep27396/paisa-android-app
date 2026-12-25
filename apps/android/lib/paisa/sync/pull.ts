@@ -13,6 +13,8 @@ interface Pulled {
   deleted?: boolean;
   /** ISO-8601 UTC time of the last change, as the server recorded it. */
   updated_at: string;
+  /** Server business revision (separate from feed cursor `seq`), optional for older servers. */
+  revision?: number;
 }
 export interface SyncPerson extends Pulled {
   display_name: string;
@@ -128,6 +130,10 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
   const aliases: Record<string, string> = { ...(db.sync?.aliases ?? {}) };
   const local = (id: string): string => aliases[id] ?? id;
   const written: string[] = [];
+  const revisions: Record<string, number> = { ...(db.sync?.revisions ?? {}) };
+  const recordRevision = (key: string, value: unknown) => {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1) revisions[key] = value;
+  };
   const outcomes: MergeOutcome[] = [];
   const unresolved: Record<string, { collection: 'people' | 'groups' | 'expenses' | 'settlements'; reason: string; raw: unknown }> = {
     ...(db.sync?.unresolved ?? {}),
@@ -166,6 +172,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
       };
       next = { ...next, people: [...next.people, person] };
       written.push(`people:${person.id}`);
+      recordRevision(`people:${person.id}`, pulled.revision);
       delete unresolved[`people:${pulled.id}`];
       outcomes.push({ key: `people:${person.id}`, outcome: 'applied' });
       continue;
@@ -183,6 +190,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     };
     next = { ...next, people: next.people.map((p) => (p.id === existing.id ? person : p)) };
     written.push(`people:${existing.id}`);
+    recordRevision(`people:${existing.id}`, pulled.revision);
     delete unresolved[`people:${pulled.id}`];
     outcomes.push({ key: `people:${existing.id}`, outcome: 'applied' });
   }
@@ -221,6 +229,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
       members: [...next.members.filter((m) => m.groupId !== id), ...memberIds.map((personId) => ({ groupId: id, personId, joinedAt: joined.get(personId) ?? pulled.updated_at }))],
     };
     written.push(`groups:${id}`);
+    recordRevision(`groups:${id}`, pulled.revision);
     delete unresolved[`groups:${pulled.id}`];
     outcomes.push({ key: `groups:${id}`, outcome: 'applied' });
   }
@@ -306,6 +315,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     };
     next = { ...next, expenses: existing ? next.expenses.map((e) => (e.id === pulled.id ? expense : e)) : [...next.expenses, expense] };
     written.push(`expenses:${pulled.id}`);
+    recordRevision(`expenses:${pulled.id}`, pulled.revision);
     delete unresolved[`expenses:${pulled.id}`];
     outcomes.push({ key: `expenses:${pulled.id}`, outcome: 'applied' });
   }
@@ -355,6 +365,7 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
     };
     next = { ...next, settlements: existing ? next.settlements.map((s) => (s.id === pulled.id ? settlement : s)) : [...next.settlements, settlement] };
     written.push(`settlements:${pulled.id}`);
+    recordRevision(`settlements:${pulled.id}`, pulled.revision);
     delete unresolved[`settlements:${pulled.id}`];
     outcomes.push({ key: `settlements:${pulled.id}`, outcome: 'applied' });
   }
@@ -369,7 +380,17 @@ export function mergePulled(db: Db, page: PullPage): MergeResult {
   }
   const hasUnresolved = Object.keys(unresolved).length > 0;
   return {
-    db: { ...next, sync: { ...book, synced, aliases, cursor: page.cursor, unresolved: hasUnresolved ? unresolved : undefined } },
+    db: {
+      ...next,
+      sync: {
+        ...book,
+        synced,
+        aliases,
+        cursor: page.cursor,
+        revisions: Object.keys(revisions).length > 0 ? revisions : undefined,
+        unresolved: hasUnresolved ? unresolved : undefined,
+      },
+    },
     applied: written.length,
     kept,
     refused,

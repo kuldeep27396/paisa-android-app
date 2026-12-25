@@ -173,7 +173,11 @@ const realApi: Api = {
   clearAiHistory: () => request("DELETE", "/api/v1/users/me/ai-history"),
   deleteMe: (reauthToken) => request("DELETE", "/api/v1/users/me", { headers: { "X-Reauth-Token": reauthToken } }),
 
-  pushChange: (entity, idempotencyKey) => request("PUT", `/api/v1/sync/${entity.collection}/${encodeURIComponent(entity.id)}`, { body: entity.body, idempotencyKey }),
+  pushChange: (entity, idempotencyKey, expectedRevision) =>
+    request("PUT", `/api/v1/sync/${entity.collection}/${encodeURIComponent(entity.id)}`, {
+      body: expectedRevision !== undefined ? { ...entity.body, expected_revision: expectedRevision } : entity.body,
+      idempotencyKey,
+    }),
   pullSync: async (since) => {
     const page = await request<Partial<PullPage>>("GET", `/api/v1/sync/pull${since ? `?since=${encodeURIComponent(since)}` : ""}`);
     return { cursor: page.cursor ?? since ?? "", people: page.people ?? [], groups: page.groups ?? [], expenses: page.expenses ?? [], settlements: page.settlements ?? [], has_more: page.has_more === true };
