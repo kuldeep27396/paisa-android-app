@@ -8,7 +8,8 @@ services:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+psycopg://paisa:${POSTGRES_PASSWORD:-paisa}@db:5432/paisa
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
-      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
       AI_PROVIDER: local
       LOCAL_AI_URL: http://ollama:11434
       LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-gemma3:4b}
