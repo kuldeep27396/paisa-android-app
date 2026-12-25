@@ -31,6 +31,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The native AI model plus the Android toolchain need more room than the runner starts with; the first
+      # build ran out of disk. Everything removed here is preinstalled software this build does not use.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker system prune --all --force >/dev/null 2>&1 || true
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images" "$ANDROID_HOME/sources" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/platforms" "$ANDROID_HOME/cmake"
+          sudo apt-get clean
+          df -h / | tail -1
+
       - uses: oven-sh/setup-bun@v2
       # Gradle bundles the JavaScript with Node, whatever installed the packages.
       - uses: actions/setup-node@v7
