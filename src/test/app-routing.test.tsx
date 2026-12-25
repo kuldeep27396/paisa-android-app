@@ -43,8 +43,8 @@ describe("App routing and homepage", () => {
     expect(pre).toContain('href="/delete-account"');
     expect(pre).toContain("Receipt of authorship");
     expect(pre).toContain("Kuldeep Pal");
-    expect(pre).toContain("kuldeep-pal.dev");
-    expect(pre).toContain('href="https://kuldeep-pal.dev"');
+    expect(pre).toContain("www.kuldeep-pal.in");
+    expect(pre).toContain('href="https://www.kuldeep-pal.in/"');
     expect(HOME_SCREENS).toHaveLength(8);
     for (const screen of HOME_SCREENS) {
       expect(pre).toContain(screen.src);
