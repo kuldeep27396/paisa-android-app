@@ -29,7 +29,8 @@ class Phone:
 
     def __init__(self, client: TestClient, email: str, name: str):
         self.client = client
-        answer = client.post("/api/v1/auth/signup", json={"email": email, "password": "correct horse", "display_name": name})
+        # Like the app's sign-up box: the new account has accepted the terms.
+        answer = client.post("/api/v1/auth/signup", json={"email": email, "password": "correct horse", "display_name": name, "terms_accepted": True})
         assert answer.status_code == 200, answer.text
         body = answer.json()
         self.user = body["user"]
@@ -45,6 +46,9 @@ class Phone:
     def post(self, path, json=None, **kw):
         self.n += 1
         return self.client.post(path, json=json or {}, headers={**self.headers, "Idempotency-Key": kw.pop("key", f"{self.id}-{self.n}")}, **kw)
+
+    def patch(self, path, **kw):
+        return self.client.patch(path, headers=self.headers, **kw)
 
     def put(self, collection, record_id, body):
         return self.client.put(f"/api/v1/sync/{collection}/{record_id}", json={"id": record_id, "deleted": False, **body}, headers=self.headers)

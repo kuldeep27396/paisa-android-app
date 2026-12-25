@@ -9,10 +9,10 @@ from ..config import get_settings
 from ..db import get_db, next_seq
 from ..idempotency import Once
 from ..models import Group, GroupMember, Invite, Person, User
-from ..security import current_user, optional_user
+from ..security import current_user, optional_user, rate_hit, require_terms
 from ..shapes import friend_out
 from ..sync import group_access, relink, touch_group_records, user_key
-from .friends import make_friends
+from .friends import between, make_friends
 
 router = APIRouter(prefix="/api/v1/invites", tags=["invites"])
 
@@ -56,6 +56,8 @@ def create(body: InviteIn, once: Once = Depends(), user: User = Depends(current_
     earlier = once.earlier(db, user.id, "invite")
     if earlier is not None:
         return earlier
+    require_terms(user)
+    rate_hit(db, user.id, "invite", get_settings().invites_per_hour, 3600)
     if body.kind not in ("friend", "group"):
         raise HTTPException(422, "That kind of invite is not known.")
     group_id = None
@@ -97,6 +99,10 @@ def claim(token: str, body: ClaimIn, once: Once = Depends(), user: User = Depend
         raise HTTPException(404, "This invite has expired. Ask for a new one.")
     if inviter.id == user.id:
         raise HTTPException(409, "This is your own invite. Send it to the person you want to add.")
+    require_terms(user)
+    joined = between(db, inviter.id, user.id)
+    if joined is not None and joined.status == "blocked":
+        raise HTTPException(409, "You cannot join this invite.")
     make_friends(db, inviter.id, user.id)
     claimed = None
     if invite.kind == "group":

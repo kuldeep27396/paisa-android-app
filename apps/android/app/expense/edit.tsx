@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DateField, HeaderActions, SegmentedControl } from "@/components/native";
 import { ChipStrip } from "@/components/paisa/ChipStrip";
 import { ItemsSheet } from "@/components/paisa/ItemsSheet";
-import { Avatar, Field, Icon, Pill } from "@/components/paisa/kit";
+import { Avatar, Field, Icon, Pill, Sheet } from "@/components/paisa/kit";
 import { ReceiptField } from "@/components/paisa/ReceiptField";
 import { Button } from "@/components/ui/Button";
 import { SlideToConfirm } from "@/components/ui/SlideToConfirm";
@@ -23,6 +23,8 @@ import { useT } from "@/lib/i18n";
 import * as svc from "@/lib/paisa/services";
 import { parseInputText, summariseSplit, toInputTexts } from "@/lib/paisa/splitEditorModel";
 import { act, actWith, getDb, useDb } from "@/lib/paisa/store";
+import { useSession } from "@/lib/session";
+import { api, messageOf } from "@/services/api";
 import { isValidIsoDate, parseIsoDate, todayIso, toIsoDate } from "@/lib/paisa/utils/date";
 import { ruleParseExpense } from "@/lib/paisa/voice/ruleParser";
 import { tokenizeTranscript } from "@/lib/paisa/voice/tokenize";
@@ -123,6 +125,10 @@ export default function ExpenseEdit() {
   const [repeat, setRepeat] = useState<"never" | Frequency>("never");
   const [items, setItems] = useState<BillItem[] | null>(initial.items);
   const [itemsOpen, setItemsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportDetails, setReportDetails] = useState("");
+  const [reporting, setReporting] = useState(false);
+  const session = useSession();
   const [receipt, setReceipt] = useState<string | null>(initial.existing?.receipt ?? params.receipt ?? null);
   const t = useT();
 
@@ -192,6 +198,26 @@ export default function ExpenseEdit() {
       router.back();
     } catch (e) {
       setError(e instanceof Error ? e.message : "That could not be saved");
+    }
+  };
+
+  const sendExpenseReport = async () => {
+    const id = initial.existing?.id;
+    if (!id) return;
+    if (!session) {
+      toast.show({ message: "Sign in to report this expense." });
+      return;
+    }
+    setReporting(true);
+    try {
+      await api.report({ targetUserId: null, kind: "expense", referenceId: id, details: reportDetails.trim() || null });
+      setReportOpen(false);
+      setReportDetails("");
+      toast.show({ message: "Report sent. We'll review it." });
+    } catch (e) {
+      toast.show({ message: messageOf(e) });
+    } finally {
+      setReporting(false);
     }
   };
 
@@ -358,7 +384,36 @@ export default function ExpenseEdit() {
             {editing ? "Save changes" : "Save expense"}
           </Button>
         )}
+
+        {editing && members.length > 1 ? (
+          <Button variant="ghost" className="min-h-[44px]" onPress={() => setReportOpen(true)}>
+            Report this expense
+          </Button>
+        ) : null}
       </ScrollView>
+      <Sheet open={reportOpen} onClose={() => setReportOpen(false)} title="Report this expense">
+        <Text className="text-[17px] leading-[22px] text-foreground">
+          Your report goes to the owner of Paisa for review. The expense itself is not attached — only what you write here.
+        </Text>
+        <Field label="What happened? (optional)">
+          <Input
+            value={reportDetails}
+            onChangeText={setReportDetails}
+            placeholder="What happened?"
+            multiline
+            numberOfLines={4}
+            textAlignVertical="top"
+            accessibilityLabel="What happened"
+            className="min-h-[96px] text-[17px]"
+          />
+        </Field>
+        <Button className="min-h-[52px]" disabled={reporting} onPress={() => void sendExpenseReport()}>
+          {reporting ? "Sending…" : "Send report"}
+        </Button>
+        <Button variant="ghost" className="min-h-[44px]" onPress={() => setReportOpen(false)}>
+          Cancel
+        </Button>
+      </Sheet>
       <ItemsSheet
         open={itemsOpen}
         onClose={() => setItemsOpen(false)}

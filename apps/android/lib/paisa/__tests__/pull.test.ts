@@ -173,6 +173,20 @@ describe('renewing the sign-in', () => {
     await none.run(async () => 401, is401);
     expect(none.log).toEqual(['signed-out']);
   });
+  test('an account change during the renewal keeps the new tokens and signs nobody out', async () => {
+    let held: string | null = 'r1';
+    const { run, log } = deps({
+      refreshToken: () => held,
+      refresh: async () => {
+        held = 'r-other'; // someone else signed in while the renewal was on its way
+        return { token: 'a2', refreshToken: 'r2' } satisfies Tokens;
+      },
+    });
+    let calls = 0;
+    expect(await run(async () => (calls++, 401), is401)).toBe(401);
+    expect(calls).toBe(1); // not retried under the other account
+    expect(log).toEqual([]); // the stale tokens were never applied, and nobody was signed out
+  });
   test('requests refused together share one renewal', async () => {
     const { run, log } = deps();
     await Promise.all([run(refusedOnce().send, is401), run(refusedOnce().send, is401), run(refusedOnce().send, is401)]);

@@ -1,15 +1,17 @@
 import csv
 import io
 import re
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from pydantic import BaseModel
-from sqlalchemy import or_
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..db import get_db, next_seq
-from ..models import DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Settlement, User
-from ..security import current_user, read_token
+from ..models import DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Report, Settlement, User
+from ..security import current_user, rate_hit, read_token
 from ..shapes import lookup_out, user_out
 from ..sync import DELETED_USER, Book, user_key, visible_groups
 
@@ -58,6 +60,7 @@ def update_me(patch: ProfilePatch, user: User = Depends(current_user), db: Sessi
 @router.get("/users/lookup")
 def lookup(q: str = Query(min_length=1, max_length=320), user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Exact match on a whole @username or email. Never a partial match, a list or a suggestion."""
+    rate_hit(db, user.id, "lookup", get_settings().lookups_per_hour, 3600)
     text = q.strip().lower()
     if text.startswith("@"):
         found = db.query(User).filter(User.username == text[1:]).first()
@@ -67,10 +70,55 @@ def lookup(q: str = Query(min_length=1, max_length=320), user: User = Depends(cu
         found = db.query(User).filter(User.username == text).first()
     if found is None or found.id == user.id:
         raise HTTPException(404, "Nobody was found with exactly that.")
-    blocked = db.query(Friendship).filter(Friendship.status == "blocked", Friendship.requester_id == user.id, Friendship.addressee_id == found.id).first()
+    # Either direction: a block hides the blocked person from the blocker and the blocker from them.
+    blocked = db.query(Friendship).filter(
+        Friendship.status == "blocked",
+        or_(
+            and_(Friendship.requester_id == user.id, Friendship.addressee_id == found.id),
+            and_(Friendship.requester_id == found.id, Friendship.addressee_id == user.id),
+        ),
+    ).first()
     if blocked is not None:
         raise HTTPException(404, "Nobody was found with exactly that.")
     return lookup_out(found)
+
+
+@router.post("/users/me/accept-terms")
+def accept_terms(user: User = Depends(current_user)):
+    """Records that this person has accepted the terms. Safe to send again; the first acceptance stands."""
+    if user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(timezone.utc)
+    return user_out(user)
+
+
+REPORT_KINDS = {"user", "expense", "settlement", "group"}
+
+
+class ReportIn(BaseModel):
+    target_user_id: str | None = Field(default=None, max_length=36)
+    kind: str = Field(max_length=16)
+    reference_id: str | None = Field(default=None, max_length=64)
+    details: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/users/me/reports", status_code=201)
+def make_report(body: ReportIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A report about a person or a shared entry, for the owner to review. No copy of the entry is attached."""
+    if body.kind not in REPORT_KINDS:
+        raise HTTPException(422, "That kind of report is not known.")
+    if body.target_user_id is not None and db.get(User, body.target_user_id) is None:
+        raise HTTPException(404, "That person could not be found.")
+    rate_hit(db, user.id, "report", get_settings().reports_per_day, 86400)
+    report = Report(
+        reporter_id=user.id,
+        target_user_id=body.target_user_id,
+        kind=body.kind,
+        reference_id=body.reference_id,
+        details=(body.details or "").strip()[:2000] or None,
+    )
+    db.add(report)
+    db.flush()
+    return {"received": True, "id": report.id}
 
 
 @router.get("/users/me/export")
@@ -101,10 +149,9 @@ def clear_ai_history(user: User = Depends(current_user)):
     return Response(status_code=204)
 
 
-@router.delete("/users/me", status_code=204)
-def delete_me(x_reauth_token: str | None = Header(default=None), user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if not x_reauth_token or read_token(x_reauth_token, "reauth") != user.id:
-        raise HTTPException(400, "Confirm it is you first, then try again.")
+def delete_account(db: Session, user: User) -> None:
+    """Removes an account and what is theirs alone. Shared records stay whole for the people still in them.
+    Used by the signed-in delete and by the owner fulfilling a website request, so both behave identically."""
     me_key = user_key(user.id)
     db.query(Expense).filter(Expense.owner_id == user.id, Expense.group_id.is_(None)).delete()
     group_ids = {g.id for g in db.query(Group.id).filter(Group.owner_id == user.id)} | {m.group_id for m in db.query(GroupMember).filter(GroupMember.canon == me_key)}
@@ -131,19 +178,31 @@ def delete_me(x_reauth_token: str | None = Header(default=None), user: User = De
     db.query(RefreshToken).filter(RefreshToken.user_id == user.id).delete()
     db.query(IdempotentAnswer).filter(IdempotentAnswer.user_id == user.id).delete()
     db.delete(user)
+
+
+@router.delete("/users/me", status_code=204)
+def delete_me(x_reauth_token: str | None = Header(default=None), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not x_reauth_token or read_token(x_reauth_token, "reauth") != user.id:
+        raise HTTPException(400, "Confirm it is you first, then try again.")
+    delete_account(db, user)
     return Response(status_code=204)
 
 
 class DeletionIn(BaseModel):
-    email: str
-    username: str | None = None
-    reason: str | None = None
+    email: str = Field(min_length=3, max_length=320)
+    username: str | None = Field(default=None, max_length=60)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 @router.post("/account-deletion-requests", status_code=202)
 def request_deletion(body: DeletionIn, db: Session = Depends(get_db)):
-    """From the website, without sign-in. It is only recorded: someone checks the request before anything is deleted."""
-    if "@" not in body.email or len(body.email) > 320:
+    """From the website, without sign-in. It is only recorded: the owner confirms who is asking before anything is deleted."""
+    if "@" not in body.email:
         raise HTTPException(422, "Enter the email address of the account.")
-    db.add(DeletionRequest(email=body.email.strip().lower(), username=(body.username or "").strip()[:60] or None, reason=(body.reason or "").strip()[:2000] or None))
+    email = body.email.strip().lower()
+    hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.query(DeletionRequest).filter(DeletionRequest.email == email, DeletionRequest.created_at > hour_ago).count()
+    if recent >= get_settings().deletion_requests_per_hour:
+        raise HTTPException(429, "Too many requests for this address. Wait a while, or sign in and delete the account in the app.")
+    db.add(DeletionRequest(email=email, username=(body.username or "").strip()[:60] or None, reason=(body.reason or "").strip()[:2000] or None))
     return {"received": True}

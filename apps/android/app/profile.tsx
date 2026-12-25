@@ -55,7 +55,7 @@ export default function Profile() {
   const signOut = async () => {
     await api.signOut().catch(() => {});
     await endSession();
-    toast.show({ message: "Signed out. Your records are still on this phone." });
+    toast.show({ message: "Signed out. This account's records stay on this phone, kept apart, for when you sign back in." });
     router.back();
   };
 

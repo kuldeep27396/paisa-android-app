@@ -47,8 +47,13 @@ def _local_reader(prompt: str, image: bytes) -> str:
         raise HTTPException(status_code=503, detail="The photo could not be read just now. Try again, or type it in.") from error
 
 
+def reading_available() -> bool:
+    """True when a reader is configured, so the app can say so before asking for a photo."""
+    return get_settings().ai_provider == "local"
+
+
 def get_reader() -> Reader:
-    if get_settings().ai_provider == "local":
+    if reading_available():
         return _local_reader
     raise HTTPException(status_code=503, detail="Reading photos is not set up on this server yet. Type it in instead.")
 

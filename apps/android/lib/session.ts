@@ -2,8 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
-import { resetSync } from "@/lib/paisa/sync/sync";
-import { act } from "@/lib/paisa/store";
+import { activateBook, GUEST_OWNER } from "@/lib/paisa/store";
 import { onTokensRefreshed, onUnauthorized, setAuthTokens, USE_MOCK_API, type ApiUser, type Session } from "@/services/api";
 import { setMockToken } from "@/services/mock";
 
@@ -52,23 +51,46 @@ export function useSession(): Session | null {
   return useSyncExternalStore(subscribe, getSession, getSession);
 }
 
-export async function startSession(next: Session): Promise<void> {
-  // A different account's server has none of this phone's records yet.
-  if (session?.user.id !== next.user.id) act(resetSync);
+export type BookMode = "switch" | "attachGuest" | "swapGuest";
+
+/**
+ * Signs in. The book that opens is this account's own: the previous account's book is put away
+ * untouched, and the guest book is only attached when the person chose it at sign-in (`mode`).
+ * Coming back to an account that was signed out keeps its sync cursor and unsent changes.
+ */
+export async function startSession(next: Session, mode: BookMode = "switch"): Promise<void> {
+  if (session?.user.id !== next.user.id) {
+    // The book switches before the tokens do, so nothing can be sent under the new sign-in from the old book.
+    try {
+      await activateBook(next.user.id, mode);
+    } catch {
+      // The sign-in itself still stands; the book that opened is kept apart either way.
+    }
+  }
   apply(next);
   await store.set(JSON.stringify(next)).catch(() => {});
 }
 
 export async function updateSessionUser(user: ApiUser): Promise<void> {
-  if (!session) return;
+  // An answer that left for the previous account must not land on this one.
+  if (!session || session.user.id !== user.id) return;
   apply({ ...session, user });
   await store.set(JSON.stringify(session)).catch(() => {});
 }
 
-/** Signs out on this phone. What is saved on the phone stays. */
+/** Signs out on this phone. This account's book is put away whole and the guest book opens; nothing is deleted. */
 export async function endSession(): Promise<void> {
+  if (!session) {
+    apply(null);
+    await store.clear().catch(() => {});
+    return;
+  }
   apply(null);
-  act(resetSync);
+  try {
+    await activateBook(GUEST_OWNER);
+  } catch {
+    // Signed out either way.
+  }
   await store.clear().catch(() => {});
 }
 

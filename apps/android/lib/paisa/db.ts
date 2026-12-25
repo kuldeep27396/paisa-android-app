@@ -32,6 +32,8 @@ export interface AppSettings {
   ownCards?: CardOffer[];
   /** Ids of own cards already offered to the shared card list, so an edit does not offer them again. */
   cardSuggestionsSent?: string[];
+  /** Accounts this person has blocked on this phone, so their screen can offer to unblock. The server enforces the block. */
+  blockedUserIds?: string[];
 }
 
 export interface Membership {
@@ -43,6 +45,8 @@ export interface Membership {
 /** Everything the app knows. It lives on the phone only and is saved as one document. */
 export interface Db {
   version: 1;
+  /** Whose book this is: an account id, or "guest". Missing in books saved before accounts were kept apart. */
+  ownerId?: string;
   people: Person[];
   accounts: Account[];
   categories: Category[];
@@ -58,9 +62,10 @@ export interface Db {
   sync?: SyncBook;
 }
 
-export function emptyDb(): Db {
+export function emptyDb(ownerId?: string): Db {
   return {
     version: 1,
+    ownerId,
     people: [], accounts: [], categories: [], groups: [], members: [], expenses: [], settlements: [], budgets: [], recurring: [], incomes: [],
     settings: { onboardingDone: false, meId: null, currencyCode: 'INR', defaultGroupId: null, theme: 'system', appLock: false, wifiOnly: true, lastBackupAt: null, backupSnoozedUntil: null, language: 'en', remindOwed: false, monthSummary: false },
   };

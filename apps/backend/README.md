@@ -57,7 +57,7 @@ The local AI model needs real memory (about 4 GB for `gemma3:4b`, more is better
 The server must be reachable over **https** in production: sign-in tokens and money records travel through it. This project runs it on Vercel together with the website.
 
 ## Settings
-All in `.env.example`, each with a line saying what it does. The two that matter first: `JWT_SECRET` (the server refuses to start in production without it) and `DATABASE_URL`.
+All in `.env.example`, each with a line saying what it does. The two that matter first: `JWT_SECRET` (the server refuses to start in production without it) and `DATABASE_URL`. `ADMIN_TOKEN` switches on the owner-only queues for website deletion requests and reports (`docs/beta-operations.md`); unset, those endpoints answer 404.
 
 ## Reading bill photos: a model on your own machine
 Chosen for privacy: photos are read by a model you run yourself and are sent to no outside AI service.

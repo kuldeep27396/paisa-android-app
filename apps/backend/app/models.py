@@ -42,6 +42,8 @@ class User(Base):
     provider: Mapped[str] = mapped_column(String(16), default="email")
     # True once the person opened the link in a confirmation email. Google sign-in sets it on the spot.
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Null until the person accepts the terms; sync and sharing stay refused until then.
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -142,6 +144,8 @@ class Friendship(Base):
     addressee_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     # pending, accepted, declined, blocked
     status: Mapped[str] = mapped_column(String(12), default="pending")
+    # Who made the block, when blocked. A block made by answering a request points the other way, so direction alone cannot say.
+    blocked_by_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("requester_id", "addressee_id"),)
 
@@ -166,12 +170,39 @@ class IdempotentAnswer(Base):
 
 
 class DeletionRequest(Base):
-    """Sent from the website's delete-account page by someone who cannot sign in."""
+    """Sent from the website's delete-account page by someone who cannot sign in. Worked by the owner (see routers/admin.py)."""
     __tablename__ = "account_deletion_requests"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     email: Mapped[str] = mapped_column(String(320))
     username: Mapped[str | None] = mapped_column(String(60))
     reason: Mapped[str | None] = mapped_column(Text)
+    # pending, fulfilled, rejected
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    fulfilled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    handled_user_id: Mapped[str | None] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RateHit(Base):
+    """One counted attempt against a per-person or global ceiling (sign-ups, lookups, requests)."""
+    __tablename__ = "rate_hits"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    key: Mapped[str] = mapped_column(String(320), index=True)
+    action: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Report(Base):
+    """A report about a person or a shared entry, reviewed by the owner. Holds no copy of the entry itself."""
+    __tablename__ = "reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    reporter_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    target_user_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    reference_id: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[str | None] = mapped_column(Text)
+    # pending, dismissed, blocked
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

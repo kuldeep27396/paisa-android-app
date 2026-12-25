@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type Svg from "react-native-svg";
 
@@ -57,6 +57,11 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
   const [pendingIds, setPendingIds] = useState<string[] | null>(null);
   const [proof, setProof] = useState<string | null>(null);
   const [readingProof, setReadingProof] = useState(false);
+  // Asked once, so nobody is asked for a screenshot before it is known whether screenshots are read at all.
+  const [screenshotReading, setScreenshotReading] = useState(false);
+  useEffect(() => {
+    api.aiCapabilities().then((caps) => setScreenshotReading(caps.screenshotReading)).catch(() => setScreenshotReading(false));
+  }, []);
   // Start over whenever the sheet is opened for a different debt.
   if (debtKey !== shownKey) {
     setShownKey(debtKey);
@@ -277,12 +282,13 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
         <Button variant="tinted" className="min-h-[52px]" onPress={paying ? didNotPay : onClose}>
           {paying ? "No, it didn't go through" : "Not yet"}
         </Button>
-        {paying ? (
+        {paying && screenshotReading ? (
           <Button variant="ghost" onPress={addProof} disabled={readingProof || !receiptsAvailable} className={readingProof || !receiptsAvailable ? "opacity-40" : undefined}>
             {readingProof ? "Reading the screenshot…" : "Add payment screenshot"}
           </Button>
         ) : null}
         {paying && !receiptsAvailable ? <Text className={quiet}>Adding a screenshot works in the installed app.</Text> : null}
+        {paying && receiptsAvailable && !screenshotReading ? <Text className={quiet}>Reading payment screenshots is not switched on yet. You can still mark it paid below.</Text> : null}
         {proof ? <Text className={quiet}>{proof}</Text> : null}
         {paying ? (
           <Button variant="ghost" onPress={openApp}>

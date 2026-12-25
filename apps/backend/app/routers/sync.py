@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Settlement, User
-from ..security import current_user
+from ..security import current_user, require_terms
 from ..sync import PUSH, pull, user_key
 
 router = APIRouter(prefix="/api/v1", tags=["sync"])
@@ -12,6 +12,7 @@ router = APIRouter(prefix="/api/v1", tags=["sync"])
 @router.put("/sync/{collection}/{record_id}")
 def push(collection: str, record_id: str, body: dict = Body(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
     """One record from the phone. Sending the same record again changes nothing, so a retry is always safe."""
+    require_terms(user)
     handler = PUSH.get(collection)
     if handler is None:
         raise HTTPException(404, "That kind of record is not known.")

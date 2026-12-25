@@ -3,10 +3,11 @@ from pydantic import BaseModel
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..db import get_db
 from ..idempotency import Once
 from ..models import Friendship, User
-from ..security import current_user
+from ..security import current_user, rate_hit, require_terms
 from ..shapes import friend_out, lookup_out
 
 router = APIRouter(prefix="/api/v1/friends", tags=["friends"])
@@ -53,6 +54,8 @@ def send_request(body: RequestIn, once: Once = Depends(), user: User = Depends(c
     earlier = once.earlier(db, user.id, "friend-request")
     if earlier is not None:
         return earlier
+    require_terms(user)
+    rate_hit(db, user.id, "friend-request", get_settings().friend_requests_per_hour, 3600)
     other = db.get(User, body.user_id)
     if other is None or other.id == user.id:
         raise HTTPException(404, "That person could not be found.")
@@ -62,8 +65,8 @@ def send_request(body: RequestIn, once: Once = Depends(), user: User = Depends(c
             raise HTTPException(409, "You are already friends.")
         if row.status == "pending" and row.requester_id != user.id:
             raise HTTPException(409, "They have already sent you a request. Accept it instead.")
-        if row.status == "blocked" and row.requester_id == user.id:
-            # They blocked this person. The answer gives nothing away.
+        if row.status == "blocked":
+            # Either person blocked the other. The answer gives nothing away, and the block stands.
             raise HTTPException(404, "That person could not be found.")
         if row.status != "pending":
             db.delete(row)
@@ -90,7 +93,44 @@ def answer_request(request_id: str, answer: str, user: User = Depends(current_us
     if row.status != "pending":
         raise HTTPException(409, "That request has already been answered.")
     row.status = {"accept": "accepted", "decline": "declined", "block": "blocked"}[answer]
+    if answer == "block":
+        row.blocked_by_id = user.id
     return {"friend": friend_out(db.get(User, row.requester_id)) if answer == "accept" else None}
+
+
+def set_blocked(db: Session, blocker: User, other: User) -> None:
+    """Blocks from `blocker` to `other`, keeping whichever row already joins them so history stays one row."""
+    row = between(db, blocker.id, other.id)
+    if row is None:
+        db.add(Friendship(requester_id=blocker.id, addressee_id=other.id, status="blocked", blocked_by_id=blocker.id))
+    else:
+        row.status = "blocked"
+        row.blocked_by_id = blocker.id
+
+
+@router.post("/block")
+def block(body: RequestIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Blocks an accepted friend (or anyone): no new requests or invites either way. Shared history is untouched."""
+    other = db.get(User, body.user_id)
+    if other is None:
+        raise HTTPException(404, "That person could not be found.")
+    if other.id == user.id:
+        raise HTTPException(422, "You cannot block yourself.")
+    set_blocked(db, user, other)
+    return {"blocked": True}
+
+
+@router.post("/unblock")
+def unblock(body: RequestIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Lifts a block I made. A block the other person made is not mine to lift."""
+    other = db.get(User, body.user_id)
+    row = between(db, user.id, other.id) if other is not None else None
+    # Blocks made before blocked_by existed were made by the person who was asked, i.e. the addressee.
+    blocker = (row.blocked_by_id or row.addressee_id) if row is not None else None
+    if row is None or row.status != "blocked" or blocker != user.id:
+        raise HTTPException(404, "That person could not be found.")
+    db.delete(row)
+    return {"blocked": False}
 
 
 @router.delete("/requests/{request_id}", status_code=204)

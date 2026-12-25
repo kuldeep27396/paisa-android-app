@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import get_db
-from .models import RefreshToken, User
+from .models import RateHit, RefreshToken, User
 
 _hasher = PasswordHasher()
 ALGORITHM = "HS256"
@@ -67,6 +67,22 @@ def find_refresh_token(db: Session, token: str) -> RefreshToken | None:
         return None
     expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
     return row if expires > datetime.now(timezone.utc) else None
+
+
+def require_terms(user: User) -> None:
+    """Syncing and sharing are refused until the person has accepted the terms. Their records stay on their phone meanwhile."""
+    if user.terms_accepted_at is None:
+        raise HTTPException(status_code=403, detail="Please read and accept the Terms to sync and share. Open Paisa and accept them, then try again.")
+
+
+def rate_hit(db: Session, key: str, action: str, limit: int, window_seconds: int) -> None:
+    """Counts one attempt and refuses with 429 once `limit` is passed within the window. Committed at once, like a failed sign-in."""
+    since = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+    count = db.query(RateHit).filter(RateHit.key == key, RateHit.action == action, RateHit.created_at > since).count()
+    if count >= limit:
+        raise HTTPException(status_code=429, detail="Too many tries. Wait a while and try again.")
+    db.add(RateHit(key=key, action=action))
+    db.commit()
 
 
 def _bearer(authorization: str | None) -> str | None:

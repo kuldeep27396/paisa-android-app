@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/Text";
-import { useSyncStatus } from "@/lib/sync";
+import { syncNow, useSyncStatus } from "@/lib/sync";
 import type { SyncState } from "@/lib/paisa/sync/sync";
 
 import { Icon, Pill } from "./kit";
@@ -13,11 +13,11 @@ export function syncLine(status: { signedIn: boolean; online: boolean; drafts: n
   if (!status.online) return status.drafts > 0 ? `Offline · ${drafts} waiting` : "Offline";
   if (!status.signedIn) return "Saved on this phone · Sign in to sync";
   if (status.syncing) return `Syncing · ${drafts} left`;
-  if (status.drafts > 0) return status.failed ? `${drafts} waiting · will retry` : `${drafts} waiting`;
+  if (status.drafts > 0) return status.failed ? `${drafts} waiting · tap to retry` : `${drafts} waiting`;
   return "Synced";
 }
 
-/** Sits in the top bar of Home. Tapping it while signed out opens sign-in. */
+/** Sits in the top bar of Home. Tapping it while signed out opens sign-in; tapping waiting changes tries to sync now. */
 export function SyncChip({ ink, quiet }: { ink: string; quiet: string }) {
   const status = useSyncStatus();
   const line = syncLine(status);
@@ -28,7 +28,16 @@ export function SyncChip({ ink, quiet }: { ink: string; quiet: string }) {
       <Text className="flex-1 text-[13px] leading-[18px]" style={{ color: quiet }}>{line}</Text>
     </View>
   );
-  if (status.signedIn) return <View accessibilityLabel={line}>{body}</View>;
+  if (status.signedIn) {
+    if (status.drafts > 0 || status.failed) {
+      return (
+        <Pressable accessibilityRole="button" accessibilityLabel={line} onPress={() => void syncNow()} className="active:opacity-60">
+          {body}
+        </Pressable>
+      );
+    }
+    return <View accessibilityLabel={line}>{body}</View>;
+  }
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={line} onPress={() => router.push("/sign-in")} className="active:opacity-60">
       {body}

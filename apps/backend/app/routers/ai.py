@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..ai import RECEIPT_PROMPT, SCREENSHOT_PROMPT, Reader, get_reader, receipt_draft, screenshot_reading
+from ..ai import RECEIPT_PROMPT, SCREENSHOT_PROMPT, Reader, get_reader, reading_available, receipt_draft, screenshot_reading
 from ..config import get_settings
 from ..db import get_db
 from ..models import AiRead, CardSuggestion, User
@@ -43,6 +43,13 @@ def _count_read(db: Session, user: User) -> None:
         raise HTTPException(429, "You have read a lot of photos this hour. Wait a while, or type it in by hand.")
     db.add(AiRead(user_id=user.id))
     db.commit()
+
+
+@router.get("/ai/capabilities")
+def capabilities():
+    """Whether reading photos is switched on here, so the app can say so before asking for one. Says nothing about anyone."""
+    available = reading_available()
+    return {"receipt_reading": available, "screenshot_reading": available}
 
 
 @router.post("/ai/parse-receipt")

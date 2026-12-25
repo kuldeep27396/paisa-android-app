@@ -19,7 +19,7 @@ import type { Db } from "@/lib/paisa/db";
 import { importExpenses, markBackedUp, undoImport } from "@/lib/paisa/extras";
 import { ImportError, readImport, type ImportRead } from "@/lib/paisa/import/csvImport";
 import * as svc from "@/lib/paisa/services";
-import { act, actWith, useDb } from "@/lib/paisa/store";
+import { act, actWith, replaceBook, useDb } from "@/lib/paisa/store";
 import { nowIso, todayIso } from "@/lib/paisa/utils/date";
 
 const CONFIRM_WORD = "REPLACE";
@@ -106,7 +106,8 @@ export default function Backup() {
   };
 
   const apply = (book: Db, fromDrive: boolean) => {
-    act((current) => svc.restoreBackup(current, book));
+    // The restored book takes this phone's current owner; another install's sync marks never carry over.
+    replaceBook(book);
     if (fromDrive) noteDriveRestored();
     setIncoming(null);
     success();

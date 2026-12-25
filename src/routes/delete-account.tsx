@@ -72,7 +72,7 @@ function DeleteAccount() {
             <li>Your name, email address, @username and UPI ID</li>
             <li>Your personal expenses, the ones in no shared group</li>
             <li>Your friends list and the invites you made</li>
-            <li>Any voice clips, bill photos or payment screenshots held for reading</li>
+            <li>Any bill photos or payment screenshots held for reading (voice is turned into text on your phone and is never sent)</li>
           </ul>
         </section>
 
@@ -80,10 +80,10 @@ function DeleteAccount() {
           <h2 className="text-xl font-semibold text-foreground">What is kept</h2>
           <p className="mt-3 text-base leading-7 text-foreground/85">
             Expenses and payments in groups you shared stay for the other people in those groups, because they are their records too. Your part of them is shown as "Deleted user" and can no longer be linked to you.
-            Nothing else is kept.
+            A record of this request — the email address it named and how it was handled — is kept so we can show it was dealt with. That is the only thing kept about a deleted account, apart from what shared groups retain.
           </p>
           <p className="mt-3 text-base leading-7 text-foreground/85">
-            Requests made here are checked against the account's email address and completed within 30 days. Records kept only on your phone are removed by uninstalling the app.
+            Requests made here are only recorded at first. We check with you by email, at the account's own address, before anything is deleted, and complete confirmed requests within 30 days. Records kept only on your phone are removed by uninstalling the app.
           </p>
         </section>
 

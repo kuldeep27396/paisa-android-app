@@ -26,6 +26,25 @@ export interface ApiUser {
   provider: "email" | "google";
   /** True once the address was confirmed with an emailed link. Absent on servers older than v4 of the contract. */
   emailVerified?: boolean;
+  /** When the person accepted the terms. Absent or null until they have; sync is refused until then. */
+  termsAcceptedAt?: string | null;
+}
+
+export type ReportKind = "user" | "expense" | "settlement" | "group";
+
+export interface ReportInput {
+  /** The account being reported, for a user report. */
+  targetUserId: string | null;
+  kind: ReportKind;
+  /** The shared entry being reported, when there is one. */
+  referenceId: string | null;
+  details: string | null;
+}
+
+/** Whether this server can read bill photos and payment screenshots right now. */
+export interface AiCapabilities {
+  receiptReading: boolean;
+  screenshotReading: boolean;
 }
 
 export interface Session {
@@ -124,9 +143,9 @@ export type Reauth = { password: string } | { googleIdToken: string };
 
 /** Everything the app asks of the server. The real client and the stand-in both implement it. */
 export interface Api {
-  signUpWithEmail(input: { email: string; password: string; displayName: string }): Promise<Session>;
+  signUpWithEmail(input: { email: string; password: string; displayName: string; termsAccepted?: boolean }): Promise<Session>;
   signInWithEmail(input: { email: string; password: string }): Promise<Session>;
-  signInWithGoogle(input: { idToken: string }): Promise<Session>;
+  signInWithGoogle(input: { idToken: string; termsAccepted?: boolean }): Promise<Session>;
   signOut(): Promise<void>;
   /** Exchanges the refresh token for new tokens. Null when the server no longer accepts it. The API layer calls this itself. */
   refreshTokens(refreshToken: string): Promise<Tokens | null>;
@@ -138,6 +157,8 @@ export interface Api {
   requestEmailVerification(): Promise<void>;
 
   getMe(): Promise<ApiUser>;
+  /** Records that this person has accepted the terms, so their records may be synced and shared. */
+  acceptTerms(): Promise<ApiUser>;
   updateMe(patch: ProfilePatch): Promise<ApiUser>;
   exportMyData(): Promise<string>;
   clearAiHistory(): Promise<void>;
@@ -148,6 +169,8 @@ export interface Api {
   pullSync(since?: string): Promise<PullPage>;
   listIncomingPayments(): Promise<IncomingPayment[]>;
 
+  /** Whether photo reading is switched on at the server, asked before the person is asked for a photo. */
+  aiCapabilities(): Promise<AiCapabilities>;
   parseVoice(input: VoiceInput): Promise<AiDraft>;
   parseReceipt(input: { imageUri: string | null; groupId: string | null }): Promise<AiDraft>;
   parseUpiScreenshot(input: { imageUri: string }): Promise<ScreenshotReading>;
@@ -164,6 +187,11 @@ export interface Api {
   sendFriendRequest(userId: string): Promise<FriendRequest>;
   answerRequest(id: string, answer: "accept" | "decline" | "block"): Promise<FriendAccount | null>;
   cancelRequest(id: string): Promise<void>;
+  /** Blocks an accepted friend: no new requests or invites either way. Shared history stays as it was. */
+  blockFriend(userId: string): Promise<void>;
+  unblockFriend(userId: string): Promise<void>;
+  /** Sends a report about a person or a shared entry to the owner for review. Nothing else is attached. */
+  report(input: ReportInput): Promise<void>;
 
   createInvite(input: { kind: InviteKind; groupId: string | null; groupName: string | null; guestSlots: { id: string; name: string }[]; memberCount: number | null }): Promise<Invite>;
   getInvite(token: string): Promise<InvitePreview>;

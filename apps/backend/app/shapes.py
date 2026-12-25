@@ -1,9 +1,18 @@
 """The JSON shapes the app expects for accounts (see docs/api-contract.md)."""
+from datetime import timezone
+
 from .models import User
 
 
 def user_out(user: User) -> dict:
-    return {"id": user.id, "email": user.email, "display_name": user.display_name, "username": user.username, "upi_vpa": user.upi_vpa, "provider": user.provider, "email_verified": user.email_verified}
+    accepted = user.terms_accepted_at
+    if accepted is not None and accepted.tzinfo is None:
+        accepted = accepted.replace(tzinfo=timezone.utc)
+    return {
+        "id": user.id, "email": user.email, "display_name": user.display_name, "username": user.username,
+        "upi_vpa": user.upi_vpa, "provider": user.provider, "email_verified": user.email_verified,
+        "terms_accepted_at": accepted.isoformat() if accepted else None,
+    }
 
 
 def friend_out(user: User) -> dict:

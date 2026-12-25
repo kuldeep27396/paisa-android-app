@@ -111,7 +111,7 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
     } catch {
       // No readable reason came back; the general message for this problem is used.
     }
-    throw new ApiError(problem, problem === "invalid" || problem === "conflict" || (options.credentials && problem === "unauthorized") ? detail : undefined);
+    throw new ApiError(problem, problem === "invalid" || problem === "conflict" || response.status === 403 || (options.credentials && problem === "unauthorized") ? detail : undefined);
   }
   if (response.status === 204) return undefined as T;
   return (options.text ? await response.text() : await response.json()) as T;
@@ -119,7 +119,7 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
 
 // ───────── the server's shapes (snake_case, amounts in minor units) ─────────
 
-interface WireUser { id: string; email: string | null; display_name: string; username: string | null; upi_vpa: string | null; provider: "email" | "google"; email_verified?: boolean }
+interface WireUser { id: string; email: string | null; display_name: string; username: string | null; upi_vpa: string | null; provider: "email" | "google"; email_verified?: boolean; terms_accepted_at?: string | null }
 interface WireFriend { user_id: string; display_name: string; username: string | null; upi_vpa: string | null }
 /** GET /users/lookup and friend requests: no `upi_vpa`. If a server sends one anyway it is dropped here. */
 interface WireLookupUser { user_id: string; display_name: string; username: string | null }
@@ -131,7 +131,7 @@ interface WireDraft {
 }
 interface WireSession { access_token: string; refresh_token?: string | null; user: WireUser }
 
-const user = (w: WireUser): ApiUser => ({ id: w.id, email: w.email, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa, provider: w.provider, emailVerified: w.email_verified });
+const user = (w: WireUser): ApiUser => ({ id: w.id, email: w.email, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa, provider: w.provider, emailVerified: w.email_verified, termsAcceptedAt: w.terms_accepted_at ?? null });
 const friend = (w: WireFriend): FriendAccount => ({ userId: w.user_id, displayName: w.display_name, username: w.username, upiVpa: w.upi_vpa });
 const lookup = (w: WireLookupUser): LookupUser => ({ userId: w.user_id, displayName: w.display_name, username: w.username });
 const session = (w: WireSession): Session => ({ token: w.access_token, refreshToken: w.refresh_token ?? null, user: user(w.user) });
@@ -152,9 +152,9 @@ function upload(field: string, uri: string, name: string, type: string, extra: R
 }
 
 const realApi: Api = {
-  signUpWithEmail: async (input) => session(await request("POST", "/api/v1/auth/signup", { credentials: true, body: { email: input.email, password: input.password, display_name: input.displayName } })),
+  signUpWithEmail: async (input) => session(await request("POST", "/api/v1/auth/signup", { credentials: true, body: { email: input.email, password: input.password, display_name: input.displayName, terms_accepted: input.termsAccepted === true } })),
   signInWithEmail: async (input) => session(await request("POST", "/api/v1/auth/login", { credentials: true, body: input })),
-  signInWithGoogle: async (input) => session(await request("POST", "/api/v1/auth/google", { credentials: true, body: { id_token: input.idToken } })),
+  signInWithGoogle: async (input) => session(await request("POST", "/api/v1/auth/google", { credentials: true, body: { id_token: input.idToken, terms_accepted: input.termsAccepted === true } })),
   // The refresh token goes along so the server can end it too.
   signOut: () => request("POST", "/api/v1/auth/logout", { credentials: true, body: { refresh_token: refreshToken } }),
   refreshTokens: refreshOnServer,
@@ -165,6 +165,7 @@ const realApi: Api = {
   requestEmailVerification: () => request("POST", "/api/v1/auth/verify-email"),
 
   getMe: async () => user(await request("GET", "/api/v1/users/me")),
+  acceptTerms: async () => user(await request("POST", "/api/v1/users/me/accept-terms")),
   updateMe: async (patch) => user(await request("PATCH", "/api/v1/users/me", { body: { display_name: patch.displayName, username: patch.username, upi_vpa: patch.upiVpa } })),
   exportMyData: () => request<string>("GET", "/api/v1/users/me/export", { text: true }),
   clearAiHistory: () => request("DELETE", "/api/v1/users/me/ai-history"),
@@ -180,6 +181,10 @@ const realApi: Api = {
       id: p.id, groupId: p.group_id, fromUserId: p.from_user_id, amountPaise: p.amount_minor, date: p.date, utr: p.utr,
     })),
 
+  aiCapabilities: async () => {
+    const caps = await request<{ receipt_reading?: boolean; screenshot_reading?: boolean }>("GET", "/api/v1/ai/capabilities");
+    return { receiptReading: caps.receipt_reading === true, screenshotReading: caps.screenshot_reading === true };
+  },
   parseVoice: async (input) => {
     if (!input.audioUri) throw new ApiError("invalid", "There is no recording to send.");
     const form = upload("audio", input.audioUri, "voice.m4a", "audio/mp4", { group_id: input.groupId ?? "", member_names: JSON.stringify(input.memberNames) });
@@ -223,6 +228,9 @@ const realApi: Api = {
     return r.friend ? friend(r.friend) : null;
   },
   cancelRequest: (id) => request("DELETE", `/api/v1/friends/requests/${encodeURIComponent(id)}`),
+  blockFriend: (userId) => request("POST", "/api/v1/friends/block", { body: { user_id: userId } }),
+  unblockFriend: (userId) => request("POST", "/api/v1/friends/unblock", { body: { user_id: userId } }),
+  report: (input) => request("POST", "/api/v1/users/me/reports", { body: { target_user_id: input.targetUserId, kind: input.kind, reference_id: input.referenceId, details: input.details } }),
 
   createInvite: async (input) => {
     const r = await request<{ token: string; kind: "friend" | "group"; group_id: string | null; expires_at: string }>("POST", "/api/v1/invites", { body: { kind: input.kind, group_id: input.groupId } });

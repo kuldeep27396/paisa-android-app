@@ -1,5 +1,5 @@
 export const PRIVACY_CONTACT = 'kuldeep.pal.eng@gmail.com';
-export const PRIVACY_UPDATED = '24 December 2026';
+export const PRIVACY_UPDATED = '25 December 2026';
 
 /** The same policy the store listing links to. Each entry is a heading and its paragraphs. */
 export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }[] = [
@@ -52,7 +52,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
     title: "Camera, bill photos and payment screenshots",
     body: [
       "Paisa uses the camera only when you tap \"Take a photo\", and opens your phone's photo picker when you tap \"Choose a photo\". A bill photo, or a screenshot of a UPI payment, is sent to the server only to be read, and the server discards it as soon as it has been. A bill photo you attach to an expense is also kept in the app's private storage on your phone.",
-      "To read a photo, the server uses an AI model that runs on Paisa's own server. The photo is not sent to any outside AI service, is used for nothing else, and is not kept once it has been read. You can clear anything the server kept from these readings in Settings, under \"Clear voice and bill history\".",
+      "To read a photo, the server uses an AI model that runs on Paisa's own server. The photo is not sent to any outside AI service, is used for nothing else, and is not kept once it has been read. You can clear anything the server kept from these readings in Settings, under \"Clear photo reading history\". Voice is never sent to the server, so there is no voice history to clear.",
     ],
   },
   {
@@ -113,9 +113,10 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
   {
     title: "Exporting and deleting your data",
     body: [
-      "In Settings you can export your data as a spreadsheet file, clear the voice and bill reading history, and delete your account. Before deleting, the app asks you to sign in once more so that nobody else can do it.",
+      "In Settings you can export your data as a spreadsheet file, clear the photo reading history, and delete your account. Before deleting, the app asks you to sign in once more so that nobody else can do it.",
       "Deleting your account removes your name, email address, @username and UPI ID, your personal expenses, your friends list and invites, and any photos. Expenses and payments in groups you shared stay for the other people in them, because they are their records too; your part is shown as \"Deleted user\".",
-      "If you no longer have the app, you can ask for deletion at /delete-account on this website. Requests made there are checked against your email address and completed within 30 days.",
+      "If you no longer have the app, you can ask for deletion at /delete-account on this website. Those requests are only recorded at first: we check with you by email, at the account's own address, before anything is deleted, and complete confirmed requests within 30 days. We keep a record that a request was made and how it was handled, with the email address it named, so we can show it was dealt with.",
+      "We also keep the date you accepted the Terms, so that syncing was allowed. If you report someone or block them, we keep the report — who reported, who it concerned, what you wrote, and how it was handled — so it can be reviewed. Reports are not shown to other users.",
       "Without an account, uninstalling Paisa or clearing its storage in your phone's settings removes everything.",
     ],
   },

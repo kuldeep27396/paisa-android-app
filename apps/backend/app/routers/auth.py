@@ -11,7 +11,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..mail import Mailer, get_mailer
 from ..models import EmailVerification, LoginAttempt, PasswordReset, RefreshToken, User
-from ..security import access_token, current_user, digest, find_refresh_token, hash_password, issue_refresh_token, password_matches, reauth_token
+from ..security import access_token, current_user, digest, find_refresh_token, hash_password, issue_refresh_token, password_matches, rate_hit, reauth_token
 from ..shapes import user_out
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -42,6 +42,8 @@ class Signup(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=200)
     display_name: str = Field(min_length=1, max_length=120)
+    # True when the person ticked the box accepting the terms while creating the account.
+    terms_accepted: bool = False
 
 
 class Login(BaseModel):
@@ -64,6 +66,7 @@ class VerifyConfirm(BaseModel):
 
 class GoogleIn(BaseModel):
     id_token: str
+    terms_accepted: bool = False
 
 
 class RefreshIn(BaseModel):
@@ -85,10 +88,12 @@ def session_out(db: Session, user: User) -> dict:
 
 @router.post("/signup")
 def signup(body: Signup, db: Session = Depends(get_db)):
+    rate_hit(db, "all", "signup", get_settings().signups_per_hour, 3600)
     email = body.email.strip().lower()
     if db.query(User).filter(User.email == email).first() is not None:
         raise HTTPException(409, "An account with this email already exists. Sign in instead.")
-    user = User(email=email, password_hash=hash_password(body.password), display_name=body.display_name.strip(), provider="email")
+    accepted = datetime.now(timezone.utc) if body.terms_accepted else None
+    user = User(email=email, password_hash=hash_password(body.password), display_name=body.display_name.strip(), provider="email", terms_accepted_at=accepted)
     db.add(user)
     db.flush()
     return session_out(db, user)
@@ -215,11 +220,14 @@ def google(body: GoogleIn, db: Session = Depends(get_db), verify: GoogleVerifier
                 user.google_sub = sub
                 user.email_verified = True
         if user is None:
-            user = User(email=email, google_sub=sub, display_name=(claims.get("name") or (email or "Friend").split("@")[0])[:120], provider="google", email_verified=verified)
+            accepted = datetime.now(timezone.utc) if body.terms_accepted else None
+            user = User(email=email, google_sub=sub, display_name=(claims.get("name") or (email or "Friend").split("@")[0])[:120], provider="google", email_verified=verified, terms_accepted_at=accepted)
             db.add(user)
             db.flush()
     elif verified and not user.email_verified:
         user.email_verified = True
+    if body.terms_accepted and user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(timezone.utc)
     return session_out(db, user)
 
 

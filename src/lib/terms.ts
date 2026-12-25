@@ -1,6 +1,6 @@
 import { PRIVACY_CONTACT } from "@/lib/privacy-policy";
 
-export const TERMS_UPDATED = "24 December 2026";
+export const TERMS_UPDATED = "25 December 2026";
 
 /** The terms of use. Each entry is a heading and its paragraphs. */
 export const TERMS: readonly { title: string; body: readonly string[] }[] = [
@@ -13,7 +13,7 @@ export const TERMS: readonly { title: string; body: readonly string[] }[] = [
   {
     title: "Your account",
     body: [
-      "You can use Paisa on your phone without an account. To add friends, send invites and keep your records on the server you need an account. Keep your password to yourself, give correct details, and use one account per person. You must be 18 or older to create an account.",
+      "You can use Paisa on your phone without an account. To add friends, send invites and keep your records on the server you need an account, and before records sync or are shared you accept these terms. Keep your password to yourself, give correct details, and use one account per person. You must be 18 or older to create an account.",
     ],
   },
   {
@@ -45,6 +45,13 @@ export const TERMS: readonly { title: string; body: readonly string[] }[] = [
     title: "What you may not do",
     body: [
       "Do not use Paisa to harass anyone, to demand money that is not owed, to pretend to be someone else, to try to get at other people's data, or to break the law. We may suspend an account that does.",
+    ],
+  },
+  {
+    title: "Reporting and blocking",
+    body: [
+      "If someone harasses you, or a shared entry is abusive, you can report the person or the entry from inside the app. A report goes to us for review and does not attach your records or messages. We may dismiss a report, or block the reported account from contacting you. We review reports as we can; we cannot promise action within a set time. If anyone is in immediate danger, contact local emergency services.",
+      "You can also block a person yourself. Blocking stops new friend requests and invites either way, and stops their UPI ID being shown to you. Expenses and payments already shared stay as recorded, so balances you both rely on do not change, but nothing new is shared through friendship or invites.",
     ],
   },
   {

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -18,8 +18,18 @@ export default function ReceiptExpense() {
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // null while asking the server, so nobody is asked for a photo before the answer is known.
+  const [readingOn, setReadingOn] = useState<boolean | null>(null);
   const last = useRef<string | null>(null);
   const target = groupId ?? null;
+
+  useEffect(() => {
+    if (USE_MOCK_API) {
+      setReadingOn(false);
+      return;
+    }
+    api.aiCapabilities().then((caps) => setReadingOn(caps.receiptReading)).catch(() => setReadingOn(false));
+  }, []);
 
   const read = async (name: string | null) => {
     last.current = name;
@@ -50,22 +60,35 @@ export default function ReceiptExpense() {
           <Skeleton rows={3} />
         </View>
       ) : failure ? (
-        <LoadError message={failure} onRetry={() => void read(last.current)} />
+        <View className="gap-inset px-margin">
+          <LoadError message={failure} onRetry={() => void read(last.current)} />
+          <Button variant="tinted" className="min-h-[52px]" onPress={() => router.replace({ pathname: "/quick", params: target ? { groupId: target } : {} })}>
+            Type it instead
+          </Button>
+        </View>
       ) : (
         <View className="gap-inset px-margin">
-          <Text className="text-[17px] leading-[22px] text-foreground">Take a clear photo of the whole bill. Paisa reads the total and what it was for, then shows you a draft to check.</Text>
-          {receiptsAvailable ? (
-            <>
-              <Button className="min-h-[52px]" onPress={() => void pick("camera")}>
-                Take a photo
-              </Button>
-              <Button variant="tinted" className="min-h-[52px]" onPress={() => void pick("library")}>
-                Choose a photo
-              </Button>
-            </>
-          ) : (
-            <Text className="text-[15px] leading-[20px] text-muted-foreground">Taking or choosing a photo works in the installed app.</Text>
-          )}
+          <Text className="text-[17px] leading-[22px] text-foreground">
+            {readingOn === false && !USE_MOCK_API
+              ? "Reading bill photos is not switched on yet, so Paisa cannot read a photo for you. You can still type the expense in — it takes a minute."
+              : "Take a clear photo of the whole bill. Paisa reads the total and what it was for, then shows you a draft to check."}
+          </Text>
+          {readingOn === null ? (
+            <Text className="text-[15px] leading-[20px] text-muted-foreground">Checking whether bill reading is available…</Text>
+          ) : readingOn ? (
+            receiptsAvailable ? (
+              <>
+                <Button className="min-h-[52px]" onPress={() => void pick("camera")}>
+                  Take a photo
+                </Button>
+                <Button variant="tinted" className="min-h-[52px]" onPress={() => void pick("library")}>
+                  Choose a photo
+                </Button>
+              </>
+            ) : (
+              <Text className="text-[15px] leading-[20px] text-muted-foreground">Taking or choosing a photo works in the installed app.</Text>
+            )
+          ) : null}
           {USE_MOCK_API ? (
             <Button variant={receiptsAvailable ? "ghost" : "tinted"} className="min-h-[52px]" onPress={() => void read(null)}>
               Try with a sample bill
@@ -79,7 +102,9 @@ export default function ReceiptExpense() {
       )}
       <View className="gap-stack px-margin">
         <Text className="text-[13px] leading-[18px] text-muted-foreground">
-          The photo is sent to Paisa's server only to be read, and the server discards it as soon as it has been. A copy stays on this phone with the expense if you save it.
+          {readingOn
+            ? "The photo is sent to Paisa's server only to be read, and the server discards it as soon as it has been. A copy stays on this phone with the expense if you save it."
+            : "While reading is off, no photo is sent anywhere."}
         </Text>
         <DemoNote>Demo mode: no server is connected yet, so a photo is not read and the draft is a stand-in.</DemoNote>
       </View>

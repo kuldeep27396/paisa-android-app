@@ -10,7 +10,7 @@ import { ruleParseExpense } from "@/lib/paisa/voice/ruleParser";
 import { tokenizeTranscript } from "@/lib/paisa/voice/tokenize";
 
 import { inviteUrl, lookupKind } from "./config";
-import { ApiError, type Api, type ApiUser, type FriendRequest, type Invite, type InvitePreview, type LookupUser, type Session } from "./types";
+import { ApiError, type Api, type ApiUser, type FriendRequest, type Invite, type InvitePreview, type LookupUser, type ReportInput, type Session } from "./types";
 
 // A stand-in for the FastAPI server, used while USE_MOCK_API is on. It lives on this phone, answers after a short
 // pause like a real server would, and sends nothing anywhere. Its people are made up and say so in their names.
@@ -25,6 +25,7 @@ interface MockState {
   friends: FriendAccount[];
   requests: FriendRequest[];
   blocked: string[];
+  reports: (ReportInput & { userId: string })[];
   invites: (Invite & { inviterName: string; groupName: string | null; memberCount: number | null; guestSlots: { id: string; name: string }[] })[];
 }
 
@@ -39,7 +40,7 @@ let currentToken: string | null = null;
 const seenKeys = new Set<string>();
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, PAUSE_MS));
-const fresh = (): MockState => ({ users: [], friends: [], requests: [], blocked: [], invites: [] });
+const fresh = (): MockState => ({ users: [], friends: [], requests: [], blocked: [], reports: [], invites: [] });
 
 async function load(): Promise<MockState> {
   if (state) return state;
@@ -89,12 +90,12 @@ const sampleDraft = (source: "voice" | "receipt", groupId: string | null): AiDra
 });
 
 export const mockApi: Api = {
-  async signUpWithEmail({ email, password, displayName }) {
+  async signUpWithEmail({ email, password, displayName, termsAccepted }) {
     await pause();
     const s = await load();
     const address = email.trim().toLowerCase();
     if (s.users.some((u) => u.email === address)) throw new ApiError("conflict", "An account with this email already exists. Sign in instead.");
-    const created = newUser(s, { email: address, password, displayName: displayName.trim() || address.split("@")[0] || "You", provider: "email", emailVerified: true });
+    const created = newUser(s, { email: address, password, displayName: displayName.trim() || address.split("@")[0] || "You", provider: "email", emailVerified: true, termsAcceptedAt: termsAccepted ? new Date().toISOString() : null });
     await save();
     return asSession(created);
   },
@@ -105,10 +106,12 @@ export const mockApi: Api = {
     if (!found || found.password !== password) throw new ApiError("invalid", "That email and password don't match an account.");
     return asSession(found);
   },
-  async signInWithGoogle() {
+  async signInWithGoogle(input) {
+    const termsAccepted = input.termsAccepted;
     await pause();
     const s = await load();
-    const found = s.users.find((u) => u.provider === "google") ?? newUser(s, { email: "you@example.com", password: null, displayName: "Google account (demo)", provider: "google", emailVerified: true });
+    const found = s.users.find((u) => u.provider === "google") ?? newUser(s, { email: "you@example.com", password: null, displayName: "Google account (demo)", provider: "google", emailVerified: true, termsAcceptedAt: termsAccepted ? new Date().toISOString() : null });
+    if (termsAccepted && !found.termsAcceptedAt) found.termsAcceptedAt = new Date().toISOString();
     await save();
     return asSession(found);
   },
@@ -132,6 +135,12 @@ export const mockApi: Api = {
 
   async getMe() {
     return publicUser((await signedIn()).me);
+  },
+  async acceptTerms() {
+    const { s, me } = await signedIn();
+    if (!me.termsAcceptedAt) me.termsAcceptedAt = new Date().toISOString();
+    await save();
+    return publicUser(me);
   },
   async updateMe(patch) {
     const { s, me } = await signedIn();
@@ -161,7 +170,8 @@ export const mockApi: Api = {
   },
 
   async pushChange(_entity, idempotencyKey) {
-    await signedIn();
+    const { me } = await signedIn();
+    if (!me.termsAcceptedAt) throw new ApiError("invalid", "Accept the Terms to sync your records.");
     // A repeated key is a retry of a write the server already has: accepted, applied once.
     seenKeys.add(idempotencyKey);
   },
@@ -175,6 +185,10 @@ export const mockApi: Api = {
     return [];
   },
 
+  async aiCapabilities() {
+    // The stand-in reads no photo for real; the sample bill button is the only reading it offers.
+    return { receiptReading: false, screenshotReading: false };
+  },
   async parseVoice({ transcript, groupId }) {
     await pause();
     if (!transcript?.trim()) return sampleDraft("voice", groupId);
@@ -238,6 +252,23 @@ export const mockApi: Api = {
   async cancelRequest(id) {
     const { s } = await signedIn();
     s.requests = s.requests.filter((r) => r.id !== id);
+    await save();
+  },
+  async blockFriend(userId) {
+    const { s } = await signedIn();
+    if (!s.blocked.includes(userId)) s.blocked.push(userId);
+    s.friends = s.friends.filter((f) => f.userId !== userId);
+    s.requests = s.requests.filter((r) => r.user.userId !== userId);
+    await save();
+  },
+  async unblockFriend(userId) {
+    const { s } = await signedIn();
+    s.blocked = s.blocked.filter((id) => id !== userId);
+    await save();
+  },
+  async report(input) {
+    const { s, me } = await signedIn();
+    s.reports.push({ ...input, userId: me.id });
     await save();
   },
 

@@ -4,12 +4,12 @@ import "../global.css";
 import Constants from "expo-constants";
 import { useFonts } from "expo-font";
 import * as Linking from "expo-linking";
-import { Stack, ThemeProvider, useGlobalSearchParams } from "expo-router";
+import { Stack, ThemeProvider, useGlobalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
-import { useEffect, useLayoutEffect } from "react";
-import { AppState, Platform } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { AppState, Platform, View } from "react-native";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PreviewErrorReporter } from "../components/preview-error-reporter";
 import { isEmbeddedWeb, PreviewSafeArea } from "../components/preview-safe-area";
@@ -20,19 +20,22 @@ import { OSBridge } from "../components/os/OSBridge";
 import { LockGate } from "../components/paisa/LockGate";
 import { Reminders } from "../components/paisa/Reminders";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
-import { clearOutbox } from "../lib/device/files";
+import { clearOutbox, exportTextFile } from "../lib/device/files";
 import { cleanReceipts } from "../lib/device/receipts";
 import { useT } from "../lib/i18n";
-import { hydrateSession } from "../lib/session";
+import { getSession, hydrateSession, updateSessionUser, useSession } from "../lib/session";
 import { refreshFromServer, runSync, startSync } from "../lib/sync";
 import { fontFiles } from "../lib/fonts";
 import { runRecurring } from "../lib/paisa/extras";
 import { todayIso } from "../lib/paisa/utils/date";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
-import { act, getDb, hydrate, isSampleMode, setSampleMode, useDb, useHydrated } from "../lib/paisa/store";
+import { act, damagedSaveRaw, getDb, hydrate, isSampleMode, restoreLastGood, retrySave, setSampleMode, startFreshBook, useDb, useHydrated, useSaveStatus } from "../lib/paisa/store";
 import { navigationThemes, useAppColorScheme, useThemeColors } from "../lib/theme";
+import { Button } from "../components/ui/Button";
+import { Text } from "../components/ui/Text";
 import { ToastHost } from "../components/ui/Toast";
+import { api, messageOf } from "../services/api";
 
 // Only Quick view has a document; the phone's type check has no DOM types.
 declare const document: {
@@ -72,6 +75,7 @@ export default function RootLayout() {
   const scheme = useAppColorScheme();
   const entranceReady = useEntranceReady();
   const hydrated = useHydrated();
+  const save = useSaveStatus();
   const theme = useDb().settings.theme;
   const c = useThemeColors();
   // A typeface that fails to load must not keep the app closed: the screens then fall back to the phone's own.
@@ -86,7 +90,8 @@ export default function RootLayout() {
         if (url?.includes("sample-data=1")) setSampleMode(true);
       })
       .catch(() => {})
-      .finally(() => void hydrateSession().finally(hydrate));
+      // The sign-in decides whose book opens; the session is read first so the right book is loaded.
+      .finally(() => void hydrateSession().then(() => hydrate(getSession()?.user.id)).catch(() => void hydrate()));
   }, []);
 
   useEffect(() => {
@@ -195,12 +200,16 @@ export default function RootLayout() {
                     <Stack.Screen name="model" options={pushed("On-device AI")} />
                     <Stack.Screen name="backup" options={pushed("Backup and export")} />
                     <Stack.Screen name="privacy" options={pushed("Privacy policy")} />
+                    <Stack.Screen name="terms" options={pushed("Terms")} />
                     <Stack.Screen name="friend/[id]" options={pushed("Friend")} />
                     <Stack.Screen name="recurring" options={pushed("Repeating expenses")} />
                     <Stack.Screen name="income" options={pushed("Income")} />
                     <Stack.Screen name="cards" options={pushed("Credit cards")} />
                   </Stack>
                 </ExpandHost>
+                {save.unreadable ? <SaveRecovery /> : null}
+                {!save.unreadable ? <TermsGate /> : null}
+                {save.failed && !save.unreadable ? <SaveBanner /> : null}
                 <ToastHost />
                 <Reminders />
                 <LockGate />
@@ -210,5 +219,114 @@ export default function RootLayout() {
         </PreviewErrorReporter>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/** The saved book could not be read. It is left untouched until the person restores, exports or starts again. */
+function SaveRecovery() {
+  const insets = useSafeAreaInsets();
+  const save = useSaveStatus();
+  const [confirmFresh, setConfirmFresh] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const restore = async () => {
+    setNote(null);
+    if (!(await restoreLastGood())) setNote("No readable last-good copy was found. Export the damaged save, or start fresh and restore a backup file.");
+  };
+  const exportDamaged = async () => {
+    const raw = damagedSaveRaw();
+    if (!raw) return;
+    try {
+      await exportTextFile(`paisa-damaged-save-${todayIso()}.txt`, raw, "text/plain");
+    } catch {
+      setNote("The damaged save could not be exported. It is still here; try again.");
+    }
+  };
+  return (
+    <View className="absolute inset-0 justify-center bg-background px-margin" style={{ zIndex: 40, paddingBottom: insets.bottom + 24 }}>
+      <View className="gap-stack">
+        <Text accessibilityRole="header" className="text-[24px] font-bold leading-[30px] text-foreground">
+          Your saved records could not be read
+        </Text>
+        <Text className="text-[17px] leading-[22px] text-foreground">
+          Paisa has not overwritten them. Restore the last good copy, export the damaged save for safekeeping, or start again and restore a backup file afterwards.
+        </Text>
+        <Button className="min-h-[52px]" disabled={!save.hasGood} onPress={() => void restore()}>
+          Restore last good copy
+        </Button>
+        <Button variant="tinted" className="min-h-[52px]" onPress={() => void exportDamaged()}>
+          Export damaged save
+        </Button>
+        <Button
+          variant="ghost"
+          className="min-h-[52px]"
+          onPress={() => {
+            if (confirmFresh) startFreshBook();
+            else setConfirmFresh(true);
+          }}
+        >
+          {confirmFresh ? "Tap again to start fresh" : "Start fresh"}
+        </Button>
+        {note ? <Text className="text-[15px] leading-[20px] text-destructive">{note}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+/** A save failed: the change is on screen but not yet on the phone's storage, and retrying is one tap away. */
+function SaveBanner() {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      className="absolute flex-row items-center gap-stack rounded-card border border-border bg-card px-inset py-stack"
+      style={{ zIndex: 30, left: 16, right: 16, bottom: insets.bottom + 84 }}
+    >
+      <Text className="flex-1 text-[15px] leading-[20px] text-foreground">Some changes are not saved on this phone yet.</Text>
+      <Button variant="tinted" className="min-h-[44px]" onPress={retrySave}>
+        Retry
+      </Button>
+    </View>
+  );
+}
+
+/** A signed-in account that has not accepted the terms yet: records stay on the phone until it does. */
+function TermsGate() {
+  const session = useSession();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!session || session.user.termsAcceptedAt) return null;
+  const accept = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await updateSessionUser(await api.acceptTerms());
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View className="absolute inset-0 justify-center bg-background px-margin" style={{ zIndex: 40, paddingBottom: insets.bottom + 24 }}>
+      <View className="gap-stack">
+        <Text accessibilityRole="header" className="text-[24px] font-bold leading-[30px] text-foreground">
+          Before anything syncs
+        </Text>
+        <Text className="text-[17px] leading-[22px] text-foreground">
+          Your records stay on this phone until you accept the Terms. Please read them first; accepting takes one tap.
+        </Text>
+        <Button className="min-h-[52px]" disabled={busy} onPress={() => void accept()}>
+          {busy ? "One moment…" : "I agree to the Terms"}
+        </Button>
+        <Button variant="tinted" className="min-h-[52px]" onPress={() => router.push("/terms")}>
+          Read the Terms
+        </Button>
+        <Button variant="ghost" className="min-h-[52px]" onPress={() => router.push("/privacy")}>
+          Read the Privacy Policy
+        </Button>
+        {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
+      </View>
+    </View>
   );
 }

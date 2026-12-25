@@ -22,16 +22,19 @@ export interface AuthRetryDeps {
  * - Not being able to reach the server during the renewal is not a sign-out: the error is passed on and the sign-in stays.
  */
 export function makeAuthRetry(deps: AuthRetryDeps) {
-  let renewing: Promise<boolean> | null = null;
-  const renew = (): Promise<boolean> => {
+  // "ok": renewed. "failed": the sign-in is over. "stale": the account changed while the renewal
+  // was on its way, so its tokens belong to the previous account and must not be applied or retried with.
+  let renewing: Promise<"ok" | "failed" | "stale"> | null = null;
+  const renew = (): Promise<"ok" | "failed" | "stale"> => {
     if (!renewing) {
       renewing = (async () => {
         const held = deps.refreshToken();
-        if (!held) return false;
+        if (!held) return "failed" as const;
         const tokens = await deps.refresh(held);
-        if (!tokens) return false;
+        if (!tokens) return "failed" as const;
+        if (deps.refreshToken() !== held) return "stale" as const;
         deps.onTokens(tokens);
-        return true;
+        return "ok" as const;
       })().finally(() => {
         renewing = null;
       });
@@ -41,7 +44,9 @@ export function makeAuthRetry(deps: AuthRetryDeps) {
   return async function run<R>(send: () => Promise<R>, refused: (result: R) => boolean): Promise<R> {
     const first = await send();
     if (!refused(first)) return first;
-    if (!(await renew())) {
+    const renewed = await renew();
+    if (renewed === "stale") return first;
+    if (renewed === "failed") {
       deps.onSignedOut();
       return first;
     }

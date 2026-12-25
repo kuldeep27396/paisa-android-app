@@ -9,7 +9,7 @@ def test_signup_gives_both_tokens_and_the_user(client):
     assert answer.status_code == 200
     body = answer.json()
     assert body["access_token"] and body["refresh_token"]
-    assert body["user"] == {"id": body["user"]["id"], "email": "asha@example.com", "display_name": "Asha", "username": None, "upi_vpa": None, "provider": "email", "email_verified": False}
+    assert body["user"] == {"id": body["user"]["id"], "email": "asha@example.com", "display_name": "Asha", "username": None, "upi_vpa": None, "provider": "email", "email_verified": False, "terms_accepted_at": None}
 
 
 def test_same_email_twice_is_refused_with_a_sentence(client, asha):

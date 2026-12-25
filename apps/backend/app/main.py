@@ -9,8 +9,8 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .db import Base, SessionLocal, engine
-from .models import AiRead, Counter, EmailVerification, IdempotentAnswer, LoginAttempt, PasswordReset, RefreshToken
-from .routers import ai, auth, friends, invites, sync, users
+from .models import AiRead, Counter, EmailVerification, IdempotentAnswer, LoginAttempt, PasswordReset, RateHit, RefreshToken
+from .routers import admin, ai, auth, friends, invites, sync, users
 
 
 @asynccontextmanager
@@ -40,6 +40,7 @@ def tidy_up() -> None:
         db.query(EmailVerification).filter(EmailVerification.expires_at < moment).delete()
         db.query(LoginAttempt).filter(LoginAttempt.created_at < moment - timedelta(days=1)).delete()
         db.query(AiRead).filter(AiRead.created_at < moment - timedelta(days=1)).delete()
+        db.query(RateHit).filter(RateHit.created_at < moment - timedelta(days=1)).delete()
         db.commit()
 
 
@@ -59,7 +60,7 @@ def create_app() -> FastAPI:
     def health():
         return {"ok": True}
 
-    for module in (auth, users, sync, friends, invites, ai):
+    for module in (auth, users, sync, friends, invites, ai, admin):
         app.include_router(module.router)
     return app
 

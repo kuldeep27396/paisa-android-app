@@ -14,6 +14,15 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./paisa.db"
     jwt_secret: str = DEV_SECRET
+    # Owner-only endpoints (deletion queue, reports). Empty keeps them switched off entirely.
+    admin_token: str = ""
+    # Abuse ceilings, counted in the database so they hold across server instances.
+    signups_per_hour: int = 30
+    lookups_per_hour: int = 60
+    friend_requests_per_hour: int = 30
+    invites_per_hour: int = 20
+    reports_per_day: int = 20
+    deletion_requests_per_hour: int = 3
     access_token_minutes: int = 15
     refresh_token_days: int = 60
     reauth_token_minutes: int = 5

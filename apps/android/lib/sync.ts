@@ -27,18 +27,21 @@ const subscribe = (listener: () => void) => {
 };
 
 export async function runSync(): Promise<void> {
-  if (running || !getSession() || !isOnline() || isSampleMode()) return;
+  const userId = getSession()?.user.id;
+  if (running || !userId || !isOnline() || isSampleMode()) return;
   running = true;
   failed = false;
   try {
     for (;;) {
       const next = pendingEntities(getDb())[0];
-      if (!next || !getSession()) break;
+      if (!next || getSession()?.user.id !== userId) break;
       syncing = new Set([next.key]);
       emit();
       const keyed = idempotencyKeyFor(getDb(), next, newIdempotencyKey);
       act(() => keyed.db);
       await api.pushChange(next, keyed.key);
+      // Signed out, or into another account, while the write was on its way: it was not confirmed for the book now open.
+      if (getSession()?.user.id !== userId) break;
       act((current) => markSynced(current, next));
     }
   } catch {
@@ -85,9 +88,12 @@ export function pullFromServer(): Promise<boolean> {
 
 /** Friends, payments and everything else that changed on the server while the app was closed or in the background. */
 export async function refreshFromServer(): Promise<void> {
-  if (!getSession() || !isOnline() || isSampleMode()) return;
+  const userId = getSession()?.user.id;
+  if (!userId || !isOnline() || isSampleMode()) return;
   try {
     const [friends, payments] = await Promise.all([api.listFriends(), api.listIncomingPayments()]);
+    // The account changed while these were on their way: they are not for the book now open.
+    if (getSession()?.user.id !== userId) return;
     act((current) => mergeIncomingPayments(friends.reduce((db, friend) => linkFriend(db, friend).db, current), payments));
   } catch {
     // Shown the next time it works; nothing on the phone depends on it.

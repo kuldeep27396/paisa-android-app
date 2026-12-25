@@ -23,9 +23,9 @@ import * as svc from "@/lib/paisa/services";
 import { expensesCsv } from "@/lib/paisa/backup/csv";
 import { act, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
+import { PRIVACY_CONTACT } from "@/lib/paisa/privacyPolicy";
 import { getSession, updateSessionUser, useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
-import { INVITE_BASE_URL } from "@/services/config";
 import { useThemeColors } from "@/lib/theme";
 
 const THEMES: { label: string; value: ThemeChoice }[] = [
@@ -83,12 +83,24 @@ export default function Settings() {
     setWorking("clear");
     try {
       await api.clearAiHistory();
-      toast.show({ message: "Voice and bill history cleared" });
+      toast.show({ message: "Photo reading history cleared" });
     } catch (e) {
       toast.show({ message: messageOf(e), symbol: "exclamationmark.triangle" });
     } finally {
       setWorking(null);
     }
+  };
+  // Beta feedback goes through the person's own email app, with the build prefilled and nothing attached.
+  const sendFeedback = () => {
+    const version = Constants.expoConfig?.version ?? "1.0.0";
+    const build = Constants.nativeBuildVersion ?? "";
+    const subject = encodeURIComponent(`Paisa beta feedback (${version}${build ? ` build ${build}` : ""})`);
+    const body = encodeURIComponent(
+      `App version: ${version}${build ? ` (${build})` : ""}\nPhone model and Android version: \n\nWhat happened:\n\nSteps to reproduce:\n`,
+    );
+    void Linking.openURL(`mailto:${PRIVACY_CONTACT}?subject=${subject}&body=${body}`).catch(() =>
+      toast.show({ message: `No email app was found. Write to ${PRIVACY_CONTACT} instead.` }),
+    );
   };
   const confirmEmail = async () => {
     try {
@@ -266,13 +278,19 @@ export default function Settings() {
         onPress={canExport && working === null ? exportData : undefined}
       />
       <ListRow
-        title="Clear voice and bill history"
-        detail={session ? "Removes anything the server kept from reading your voice or bill photos" : "Sign in first. Without an account nothing is kept on a server."}
+        title="Clear photo reading history"
+        detail={session ? "Removes anything the server kept from reading bill photos. Voice is read on this phone and never sent." : "Sign in first. Without an account nothing is sent to a server."}
         chevron={!!session}
         onPress={session && working === null ? () => setClearing(true) : undefined}
       />
+      <ListRow
+        title="Send beta feedback"
+        detail="Opens your email app with the app version filled in. No records are attached."
+        chevron
+        onPress={sendFeedback}
+      />
       <ListRow title="Privacy policy" chevron onPress={() => router.push("/privacy")} />
-      <ListRow title="Terms" chevron onPress={() => void Linking.openURL(`${INVITE_BASE_URL}/terms`).catch(() => {})} />
+      <ListRow title="Terms" chevron onPress={() => router.push("/terms")} />
       <ListRow title={session ? "Delete account and all data" : "Erase everything on this phone"} chevron last onPress={() => router.push("/delete-account")} />
 
       <Text className="mt-group px-margin text-[13px] leading-[18px] text-muted-foreground">Paisa {Constants.expoConfig?.version ?? "1.0.0"}</Text>
@@ -315,8 +333,8 @@ export default function Settings() {
 
       <ConfirmSheet
         open={clearing}
-        title="Clear voice and bill history?"
-        message="Anything the server kept from reading your voice clips and bill photos is removed. Your saved expenses stay."
+        title="Clear photo reading history?"
+        message="Anything the server kept from reading bill photos is removed. Your voice is turned into text on this phone and is never sent or kept. Your saved expenses stay."
         confirmLabel="Clear history"
         onClose={() => setClearing(false)}
         onConfirm={() => void clearAiHistory()}
