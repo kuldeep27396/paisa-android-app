@@ -24,31 +24,34 @@ Everything needed to put Paisa on Google Play is in this folder, so it travels w
 2. **Main store listing**: paste the three texts from `listing.md`, then upload `images/icon.png`, `images/feature-graphic.png` and `images/screenshot-1.png` to `screenshot-8.png` in order.
 3. **Store settings**: category, tags and contact email from `form-answers.md` section 3.
 4. **App content**: work down `form-answers.md` section 4 (privacy policy, app access, ads, content rating, target audience, Data safety, advertising ID, financial features). Three Data safety points and the financial features choice are marked as still open there: read Google's own wording on the form before answering them.
-5. **Upload the app**: build the Android App Bundle on your own computer ("Build the app locally" below), then upload the `.aab` under Releases in Play Console. That build has not been made on this machine yet: it has Java but no Android SDK.
+5. **Upload the app**: build the Android App Bundle ("Build the app" below), then upload the `.aab` under Releases in Play Console.
 6. **Closed testing**: a personal developer account created after 13 November 2023 needs at least 12 testers opted in for 14 days in a row before Google allows a public release. The steps and a ready message for testers are in `form-answers.md` section 6.
 7. **Apply for production access** from the app's Dashboard once the 14 days are done, then send the release for review.
 
-## Build the app locally
-The app is built on your own computer, so no build service is involved. Not done on this machine yet (it has Java 17
-but no Android SDK); these are the steps to follow.
+## Build the app
+**To try it on a phone: the "Android APK" workflow on GitHub**, with nothing to install on a computer. It runs on
+every push that changes `apps/android/`, or by hand: Actions → Android APK → Run workflow. About an hour later the
+run holds a `paisa-apk` artifact. Download it, unzip it, and install the `.apk` on the phone (allow "install
+unknown apps" for whatever you open it with). It is a release build for arm64 and armv7 phones, signed with Expo's
+public debug key: right for trying the app, wrong for Google Play.
 
-1. **Android SDK:** install Android Studio (it brings the SDK and Platform-Tools), open it once to accept the
-   licences, and point `ANDROID_HOME` at the SDK folder (`~/Library/Android/sdk` on a Mac).
-2. **Native project:** `cd apps/android && bunx expo prebuild -p android`. This writes the `android/` folder, which
-   is not kept in the repository.
-3. **Signing key (made once, kept outside the repository):**
+**For Google Play: an App Bundle signed with your own upload key.** Not done yet.
+
+1. **Signing key (made once, kept outside the repository):**
    `keytool -genkeypair -v -keystore ~/paisa-upload.jks -alias paisa -keyalg RSA -keysize 2048 -validity 10000`.
-   Losing it means asking Play Console to reset the upload key. The key's SHA-256 goes into
+   Losing it means asking Play Console to reset the upload key. Its SHA-256 goes into
    `public/.well-known/assetlinks.json` for builds you sign yourself (`docs/android-app-links.md`).
-4. **Bundle for Play:** `cd apps/android/android && ./gradlew bundleRelease`. Sign the bundle with the upload key
-   (`jarsigner`), and check with `jarsigner -verify -verbose -certs` that it shows your key and not the debug key
-   that Expo's template signs with.
-5. **App for a phone:** `cd apps/android && bunx expo run:android` installs a debug build on a connected phone.
+2. **Build the bundle:** either give the same GitHub workflow the key (as repository secrets) and have it build and
+   sign the bundle, or do it on your own computer: install Android Studio (it brings the SDK), then
+   `cd apps/android && bunx expo prebuild -p android` and `cd android && ./gradlew bundleRelease`. Check with
+   `jarsigner -verify -verbose -certs` that the signed bundle shows your key, not the debug key Expo's template
+   signs with.
+3. Upload the `.aab` in Play Console under Releases.
 
 The app is built against the live server (`SERVER_ADDRESS` in `apps/android/services/config.ts`). For a build that
 runs on stand-in data instead, set `EXPO_PUBLIC_USE_MOCK_API=true` before the command.
 
-## Keeping this pack true
+
 - The listing text also lives in `apps/android/store.config.json` (a machine-readable copy) and the pictures in `apps/android/assets/play/`. Change both places together.
 - Remake the screenshots after a visible change to Home, speaking, balances, UPI, credit cards, Insights, Friends or Budgets. They are captured at 1080 x 1920 from the app opened with `?sample-data=1`, which shows the made-up book in `apps/android/lib/sample-data.ts`.
 - When the app starts or stops collecting something, update the Data safety table in `form-answers.md` and the privacy policy (`apps/android/lib/paisa/privacyPolicy.ts` and `src/lib/privacy-policy.ts`) together.

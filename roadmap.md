@@ -9,7 +9,7 @@ Reviewed on 24 Dec (evening). Built: the phone app (`apps/android/`), the public
 - The hosted server runs on PostgreSQL but the tests were last run on SQLite only: run them on PostgreSQL too (`TEST_DATABASE_URL`, see `apps/backend/README.md`)
 
 ## Waiting on the user, in order
-1. Install the Android SDK (Android Studio), make the first local release build (`play-store/README.md`, "Build the app locally") and try it on a real Android phone (list at the end of `play-store/form-answers.md`)
+1. Install the APK from the "Android APK" workflow on GitHub on a real Android phone and try it (list at the end of `play-store/form-answers.md`). Android Studio is only needed for the Play bundle
 2. A test account (email and password) created in the app on the live server, for Google's reviewers
 3. The first upload to Play, then the SHA-256 signing fingerprint from Play Console for `public/.well-known/assetlinks.json` (docs/android-app-links.md); until then invite links open the website first
 4. An email service's SMTP details on the server (the `SMTP_*` variables on the `paisa-server` project), so "Forgot password" and "Confirm your email" send their links
