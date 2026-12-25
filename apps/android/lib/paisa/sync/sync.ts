@@ -12,6 +12,12 @@ export interface SyncBook {
   cursor?: string;
   /** Ids the server uses for records this phone keeps under another id (me, or a friend already in the book). */
   aliases?: Record<string, string>;
+  /** Pulled records waiting for a missing dependency or review; bounded so storage cannot grow forever. */
+  unresolved?: Record<string, { collection: Collection; reason: string; raw: unknown }>;
+  /** Last accepted server revision per record key (used for optimistic concurrency). */
+  revisions?: Record<string, number>;
+  /** Per-record-version push failure/conflict state so one bad record never blocks the queue. */
+  issues?: Record<string, { version: string; kind: 'retryable' | 'needs_attention' | 'conflict'; reason: string; attempts: number; nextRetryAt: number }>;
 }
 
 export interface SyncEntity {

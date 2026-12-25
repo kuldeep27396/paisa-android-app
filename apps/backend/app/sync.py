@@ -447,11 +447,20 @@ def pull(db: Session, user: User, since: str | None) -> dict:
     if has_more:
         has_more = any(row.seq > upper for rows in first for row in rows) or upper < top
 
+    # Referenced groups travel on the same page as their expenses/settlements so a renamed group never arrives
+    # after a dependent record at small page sizes. Supplemental context does not alter `upper` (the cursor).
+    group_rows = {g.id: g for g in groups}
+    referenced_groups = {e.group_id for e in expenses if e.group_id} | {s.group_id for s in payments if s.group_id}
+    missing_group_ids = (referenced_groups & (seen | gone)) - set(group_rows)
+    if missing_group_ids:
+        for extra_group in db.query(Group).filter(Group.id.in_(missing_group_ids)):
+            group_rows[extra_group.id] = extra_group
+
     out_groups = [{
         "id": g.id, "name": g.name, "emoji": g.emoji, "simplify_debts": g.simplify_debts, "archived": g.archived,
         "member_ids": [] if g.id in gone else sorted(book.id_of(m.canon) for m in db.query(GroupMember).filter(GroupMember.group_id == g.id, GroupMember.active.is_(True))),
         "trip_start_date": g.trip_start_date, "trip_end_date": g.trip_end_date, "updated_at": g.updated_at, "deleted": g.deleted or g.id in gone,
-    } for g in groups]
+    } for g in sorted(group_rows.values(), key=lambda g: (g.seq, g.id))]
     out_expenses = [{
         "id": e.id, "group_id": e.group_id, "title": e.title, "amount_minor": e.amount_minor, "currency": e.currency, "payer_id": book.id_of(e.payer),
         "split_method": e.split_method, "shares": [{"member_id": book.id_of(s["member"]), "owed_minor": s["owed_minor"], "split_value": s.get("split_value")} for s in e.shares],

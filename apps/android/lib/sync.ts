@@ -69,14 +69,27 @@ export function pullFromServer(): Promise<boolean> {
   pulling = (async () => {
     const userId = getSession()?.user.id;
     try {
+      let complete = false;
       for (let page = 0; page < MAX_PAGES; page++) {
-        const pulled = await api.pullSync(getDb().sync?.cursor);
+        const prevCursor = getDb().sync?.cursor;
+        const pulled = await api.pullSync(prevCursor);
         // Signed out, or signed in as someone else, while the answer was on its way: it is not for this book.
         if (getSession()?.user.id !== userId) return false;
-        act((current) => mergePulled(current, pulled).db);
-        if (!pulled.has_more) break;
+        let pageInvalid = false;
+        act((current) => {
+          const merged = mergePulled(current, pulled);
+          pageInvalid = merged.pageInvalid === true;
+          return merged.db;
+        });
+        if (pageInvalid) return false;
+        if (!pulled.has_more) {
+          complete = true;
+          break;
+        }
+        // Stop immediately if a server returns a non-advancing cursor to avoid looping forever.
+        if (prevCursor !== undefined && pulled.cursor === prevCursor) return false;
       }
-      return true;
+      return complete;
     } catch {
       return false;
     }
