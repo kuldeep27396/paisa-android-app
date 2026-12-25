@@ -304,7 +304,7 @@ export const mockApi: Api = {
     return [];
   },
   async createBackup() {
-    throw new ApiError("unavailable", "Cloud backup is not switched on in this version yet.");
+    throw new ApiError("server", "Cloud backup is not switched on in this version yet.");
   },
   async downloadBackup() {
     throw new ApiError("not-found", "That backup could not be found.");

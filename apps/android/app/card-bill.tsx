@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Toggle } from "@/components/native";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/paisa/cards/bill";
 import { formatPaise, parseToPaise } from "@/lib/paisa/domain/money";
 import * as svc from "@/lib/paisa/services";
-import { act, useDb } from "@/lib/paisa/store";
+import { act, actWith, useDb } from "@/lib/paisa/store";
 import { nowIso, todayIso } from "@/lib/paisa/utils/date";
 import { uuid } from "@/lib/paisa/utils/ids";
 import { useSession } from "@/lib/session";
@@ -79,13 +79,8 @@ export default function CardBillScreen() {
 
   const commitSave = async (draft: CardBillReview, replaceExisting: boolean) => {
     setError(null);
-    let status: "saved" | "duplicate" = "saved";
-    act((current) => {
-      const res = saveBillReview(current, draft, { replaceExisting });
-      status = res.status;
-      return res.db;
-    });
-    if (status === "duplicate") {
+    const result = actWith((current) => saveBillReview(current, draft, { replaceExisting }));
+    if (result.status === "duplicate") {
       setDuplicateDraft(draft);
       return;
     }
@@ -135,16 +130,24 @@ export default function CardBillScreen() {
         <SectionTitle>New bill summary</SectionTitle>
         <Field label="Card">
           <View className="flex-row flex-wrap gap-stack">
-            {activeCards.slice(0, 6).map((card) => (
-              <Button
-                key={card.id}
-                variant={cardId === card.id ? "default" : "tinted"}
-                className="min-h-[44px]"
-                onPress={() => setCardId(card.id)}
-              >
-                <Text raw className="text-[14px] font-medium">{card.name}</Text>
-              </Button>
-            ))}
+            {activeCards.slice(0, 6).map((card) => {
+              const selected = cardId === card.id;
+              return (
+                <Pressable
+                  key={card.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setCardId(card.id)}
+                  className={selected
+                    ? "min-h-[44px] justify-center rounded-control bg-primary px-item"
+                    : "min-h-[44px] justify-center rounded-control border border-border bg-secondary px-item"}
+                >
+                  <Text raw className={selected ? "text-[14px] font-semibold text-primary-foreground" : "text-[14px] font-medium text-foreground"}>
+                    {card.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </Field>
         <Field label="Billing period (YYYY-MM)">
@@ -172,16 +175,12 @@ export default function CardBillScreen() {
       </View>
 
       {session ? (
-        <View className="mx-margin flex-row items-center justify-between gap-item rounded-card border border-border bg-card px-inset py-item">
-          <View className="flex-1 gap-inline">
-            <Text className="text-[15px] font-semibold text-foreground">Private bill-summary sync</Text>
-            <Text className="text-[13px] leading-[18px] text-muted-foreground">
-              Off by default. When on, only card name reference, period, due date, total, minimum, fees and interest sync privately to your account.
-            </Text>
-          </View>
+        <View className="mx-margin rounded-card border border-border bg-card px-inset py-item">
           <Toggle
+            label="Private bill-summary sync"
+            detail="Off by default. When on, only card name reference, period, due date, total, minimum, fees and interest sync privately to your account."
             value={syncOn}
-            onValueChange={(next) => act((current) => svc.updateSettings(current, { cardBillSyncEnabled: next }))}
+            onChange={(next) => act((current) => svc.updateSettings(current, { cardBillSyncEnabled: next }))}
           />
         </View>
       ) : null}

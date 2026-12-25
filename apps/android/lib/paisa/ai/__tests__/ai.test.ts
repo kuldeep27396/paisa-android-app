@@ -4,7 +4,7 @@ import type { ExpenseDraft } from '../../domain/types';
 import { makeAccount, makeCategory, makePerson } from '../../test/fixtures';
 import type { VoiceContext } from '../../voice/context';
 import { extractGrammar, hasGaps, mergeDraft, readModelFields, refineDraft } from '../extract';
-import { numbersGrounded, phraseFacts } from '../guard';
+import { numbersGrounded, phraseFacts, semanticsPreserved } from '../guard';
 import { AI_MODEL, isValidModelFile } from '../models';
 
 const ctx: VoiceContext = {
@@ -77,8 +77,6 @@ describe('model extraction', () => {
     expect(hasGaps(rules({ description: 'Chai', accountId: 'cash', categoryId: 'cat-food' }))).toBe(false);
   });
 });
-
-import { phraseFacts, semanticsPreserved } from '../guard';
 
 describe('semantic guards on AI phrasing', () => {
   test('rejects flipped trend direction and swapped currency symbols', async () => {

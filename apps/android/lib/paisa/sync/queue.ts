@@ -22,7 +22,7 @@ export function retryDelayMs(attempts: number, jitter = 0.5): number {
 
 /** Classifies a push error into account-wide pause vs. per-record retry/attention/conflict. */
 export function classifyPushError(problem: string, message: string): { scope: 'account' | 'record'; kind: QueueIssueKind; reason: string } {
-  if (problem === 'signed-out' || problem === 'forbidden') {
+  if (problem === 'unauthorized' || problem === 'signed-out' || problem === 'forbidden') {
     return { scope: 'account', kind: 'needs_attention', reason: message };
   }
   if (problem === 'conflict') {
