@@ -1,20 +1,23 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 
 import { linkFriend, mergeIncomingPayments } from "@/lib/paisa/social";
-import { act, getDb, isSampleMode, subscribeDb, useDb } from "@/lib/paisa/store";
+import { act, getDb, isBookReady, isSampleMode, subscribeDb, useDb } from "@/lib/paisa/store";
 import { mergePulled } from "@/lib/paisa/sync/pull";
+import { classifyPushError, retryDelayMs, selectRunnableEntities } from "@/lib/paisa/sync/queue";
 import { idempotencyKeyFor, markSynced, pendingEntities, syncStates, type SyncState } from "@/lib/paisa/sync/sync";
-import { api, newIdempotencyKey } from "@/services/api";
+import { ApiError, api, newIdempotencyKey } from "@/services/api";
 
 import { isOnline, subscribeOnline, useOnline } from "./device/online";
 import { getSession, useSession } from "./session";
 
 // Sends what changed on this phone to the server, one record at a time, and brings back what changed there,
-// whenever there is a sign-in and a connection.
+// whenever there is a sign-in and a connection. One permanently invalid record never blocks unrelated writes.
 
 let syncing: ReadonlySet<string> = new Set();
-let running = false;
+let activeRun: Promise<void> | null = null;
 let failed = false;
+let runGeneration = 0;
+let lastUserId: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => {
   for (const listener of listeners) listener();
@@ -26,32 +29,77 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export async function runSync(): Promise<void> {
-  const userId = getSession()?.user.id;
-  if (running || !userId || !isOnline() || isSampleMode()) return;
-  running = true;
-  failed = false;
-  try {
-    for (;;) {
-      const next = pendingEntities(getDb())[0];
-      if (!next || getSession()?.user.id !== userId) break;
-      syncing = new Set([next.key]);
-      emit();
-      const keyed = idempotencyKeyFor(getDb(), next, newIdempotencyKey);
-      act(() => keyed.db);
-      await api.pushChange(next, keyed.key);
-      // Signed out, or into another account, while the write was on its way: it was not confirmed for the book now open.
-      if (getSession()?.user.id !== userId) break;
-      act((current) => markSynced(current, next));
-    }
-  } catch {
-    // Left as drafts; the next change, the next time the app opens or the connection returning tries again.
-    failed = true;
-  } finally {
-    syncing = new Set();
-    running = false;
-    emit();
+// Track session switches so an in-flight sync from an older session never writes into the new book.
+function syncGenerationFor(userId: string): number {
+  if (lastUserId !== userId) {
+    lastUserId = userId;
+    runGeneration++;
   }
+  return runGeneration;
+}
+
+export function runSync(options: { join?: boolean } = {}): Promise<void> {
+  if (activeRun) return options.join ? activeRun : Promise.resolve();
+  const userId = getSession()?.user.id;
+  if (!userId || !isOnline() || isSampleMode() || !isBookReady()) return Promise.resolve();
+  const gen = syncGenerationFor(userId);
+  const stillCurrent = () => getSession()?.user.id === userId && runGeneration === gen && !isSampleMode() && isBookReady();
+
+  activeRun = (async () => {
+    failed = false;
+    const attempted = new Set<string>();
+    try {
+      for (;;) {
+        if (!stillCurrent()) break;
+        const db = getDb();
+        const runnable = selectRunnableEntities(pendingEntities(db), db.sync?.issues, attempted, Date.now());
+        const next = runnable[0];
+        if (!next) break;
+        const token = `${next.key}@${next.version}`;
+        attempted.add(token);
+        syncing = new Set([next.key]);
+        emit();
+        const keyed = idempotencyKeyFor(db, next, newIdempotencyKey);
+        if (keyed.db !== db) act(() => keyed.db);
+        try {
+          await api.pushChange(next, keyed.key);
+          if (!stillCurrent()) break;
+          act((current) => markSynced(current, next));
+        } catch (error) {
+          if (!stillCurrent()) break;
+          failed = true;
+          const problem = error instanceof ApiError ? error.problem : "offline";
+          const reason = error instanceof Error ? error.message : "Could not sync this change.";
+          const classified = classifyPushError(problem, reason);
+          if (classified.scope === "account") {
+            // Pause the whole account on expired sign-in or missing terms acceptance.
+            break;
+          }
+          act((current) => {
+            const sync = current.sync ?? { synced: {}, keys: {} };
+            const prev = sync.issues?.[next.key];
+            const attempts = prev && prev.version === next.version ? prev.attempts + 1 : 1;
+            const nextRetryAt = classified.kind === "retryable" ? Date.now() + retryDelayMs(attempts, Math.random()) : 0;
+            return {
+              ...current,
+              sync: {
+                ...sync,
+                issues: {
+                  ...(sync.issues ?? {}),
+                  [next.key]: { version: next.version, kind: classified.kind, reason: classified.reason, attempts, nextRetryAt },
+                },
+              },
+            };
+          });
+        }
+      }
+    } finally {
+      syncing = new Set();
+      activeRun = null;
+      emit();
+    }
+  })();
+  return activeRun;
 }
 
 // A server that always answers "there is more" must not keep the phone busy for ever.
@@ -61,20 +109,22 @@ let pulling: Promise<boolean> | null = null;
 /**
  * Brings down everything that changed on the server since the last pull and writes it into the book, a page at a
  * time. A record with an unsent change on this phone is left alone (see `mergePulled`). Resolves false when nothing
- * could be fetched; what is on the phone is untouched then.
+ * could be fetched or the pull did not finish; what is on the phone is untouched then.
  */
-export function pullFromServer(): Promise<boolean> {
+export function pullFromServer(options: { fromStart?: boolean } = {}): Promise<boolean> {
   if (pulling) return pulling;
-  if (!getSession() || !isOnline() || isSampleMode()) return Promise.resolve(false);
+  const userId = getSession()?.user.id;
+  if (!userId || !isOnline() || isSampleMode() || !isBookReady()) return Promise.resolve(false);
+  const gen = syncGenerationFor(userId);
+  const stillCurrent = () => getSession()?.user.id === userId && runGeneration === gen && !isSampleMode() && isBookReady();
+
   pulling = (async () => {
-    const userId = getSession()?.user.id;
     try {
+      let since = options.fromStart ? undefined : getDb().sync?.cursor;
       let complete = false;
       for (let page = 0; page < MAX_PAGES; page++) {
-        const prevCursor = getDb().sync?.cursor;
-        const pulled = await api.pullSync(prevCursor);
-        // Signed out, or signed in as someone else, while the answer was on its way: it is not for this book.
-        if (getSession()?.user.id !== userId) return false;
+        const pulled = await api.pullSync(since);
+        if (!stillCurrent()) return false;
         let pageInvalid = false;
         act((current) => {
           const merged = mergePulled(current, pulled);
@@ -87,7 +137,8 @@ export function pullFromServer(): Promise<boolean> {
           break;
         }
         // Stop immediately if a server returns a non-advancing cursor to avoid looping forever.
-        if (prevCursor !== undefined && pulled.cursor === prevCursor) return false;
+        if (since !== undefined && pulled.cursor === since) return false;
+        since = pulled.cursor;
       }
       return complete;
     } catch {
@@ -99,14 +150,18 @@ export function pullFromServer(): Promise<boolean> {
   return pulling;
 }
 
+/** Owner-safe full reconciliation preserving unsent edits, local-only fields and receipt references. */
+export const reconcileFromServer = (): Promise<boolean> => pullFromServer({ fromStart: true });
+
 /** Friends, payments and everything else that changed on the server while the app was closed or in the background. */
 export async function refreshFromServer(): Promise<void> {
   const userId = getSession()?.user.id;
-  if (!userId || !isOnline() || isSampleMode()) return;
+  if (!userId || !isOnline() || isSampleMode() || !isBookReady()) return;
+  const gen = syncGenerationFor(userId);
+  const stillCurrent = () => getSession()?.user.id === userId && runGeneration === gen && !isSampleMode() && isBookReady();
   try {
     const [friends, payments] = await Promise.all([api.listFriends(), api.listIncomingPayments()]);
-    // The account changed while these were on their way: they are not for the book now open.
-    if (getSession()?.user.id !== userId) return;
+    if (!stillCurrent()) return;
     act((current) => mergeIncomingPayments(friends.reduce((db, friend) => linkFriend(db, friend).db, current), payments));
   } catch {
     // Shown the next time it works; nothing on the phone depends on it.
@@ -114,9 +169,9 @@ export async function refreshFromServer(): Promise<void> {
   await pullFromServer();
 }
 
-/** Pulling a list down: send what is waiting, then fetch what is new. */
+/** Pulling a list down: send what is waiting (joining an in-flight run), then fetch what is new. */
 export async function syncNow(): Promise<void> {
-  await runSync();
+  await runSync({ join: true });
   await refreshFromServer();
 }
 
@@ -136,12 +191,21 @@ export function startSync(): void {
   if (started) return;
   started = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastTriggerKey = "";
   const soon = () => {
+    const userId = getSession()?.user.id ?? "";
+    const triggerKey = `${userId}:${pendingEntities(getDb()).map((e) => `${e.key}@${e.version}`).join(",")}`;
+    // Avoid scheduling immediate loops on status-only sync updates when nothing new changed.
+    if (triggerKey === lastTriggerKey && activeRun) return;
+    lastTriggerKey = triggerKey;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void runSync(), 600);
   };
   subscribeDb(soon);
-  subscribeOnline(soon);
+  subscribeOnline(() => {
+    lastTriggerKey = "";
+    soon();
+  });
   soon();
 }
 
@@ -152,6 +216,7 @@ export interface SyncStatus {
   drafts: number;
   syncing: boolean;
   failed: boolean;
+  needsAttention: number;
 }
 
 const snapshot = () => syncing;
@@ -161,7 +226,12 @@ export function useSyncStatus(): SyncStatus {
   const session = useSession();
   const online = useOnline();
   const busy = useSyncExternalStore(subscribe, snapshot, snapshot);
-  return { signedIn: session !== null, online, drafts: isSampleMode() ? 0 : pendingEntities(db).length, syncing: busy.size > 0, failed };
+  const pending = isSampleMode() ? [] : pendingEntities(db);
+  const needsAttention = pending.filter((entity) => {
+    const issue = db.sync?.issues?.[entity.key];
+    return issue && issue.version === entity.version && issue.kind !== "retryable";
+  }).length;
+  return { signedIn: session !== null, online, drafts: pending.length, syncing: busy.size > 0, failed, needsAttention };
 }
 
 /** Each expense's and payment's badge. Empty while signed out, when nothing is being sent anywhere. */

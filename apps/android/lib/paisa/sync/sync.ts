@@ -127,7 +127,17 @@ export function markSynced(db: Db, entity: Pick<SyncEntity, 'key' | 'version'>):
   const sync = db.sync ?? emptySync();
   const keys = { ...sync.keys };
   delete keys[entity.key];
-  return { ...db, sync: { ...sync, synced: { ...sync.synced, [entity.key]: entity.version }, keys } };
+  const issues = sync.issues ? { ...sync.issues } : undefined;
+  if (issues) delete issues[entity.key];
+  return {
+    ...db,
+    sync: {
+      ...sync,
+      synced: { ...sync.synced, [entity.key]: entity.version },
+      keys,
+      issues: issues && Object.keys(issues).length > 0 ? issues : undefined,
+    },
+  };
 }
 
 /** Signing out, or signing in as someone else: the new account's server has none of this yet. */
