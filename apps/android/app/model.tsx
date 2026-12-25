@@ -6,11 +6,9 @@ import { Toggle } from "@/components/native";
 import { ConfirmSheet, Icon } from "@/components/paisa/kit";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
-import { cancelDownload, deleteModel, downloadModel, engineAvailable, useModelStatus } from "@/lib/device/model";
+import { cancelDownload, deleteModel, downloadModel, engineAvailable, updateModelPrefs, useModelPrefs, useModelStatus } from "@/lib/device/model";
 import { readable } from "@/lib/layout";
 import { AI_MODEL, megabytes } from "@/lib/paisa/ai/models";
-import * as svc from "@/lib/paisa/services";
-import { act, useDb } from "@/lib/paisa/store";
 import { useThemeColors } from "@/lib/theme";
 
 const POINTS: [string, string][] = [
@@ -20,15 +18,14 @@ const POINTS: [string, string][] = [
 ];
 
 export default function Model() {
-  const db = useDb();
   const insets = useSafeAreaInsets();
   const c = useThemeColors();
   const status = useModelStatus();
+  const prefs = useModelPrefs();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const wifiOnly = db.settings.wifiOnly;
+  const wifiOnly = prefs.wifiOnly;
   const size = megabytes(AI_MODEL.sizeBytes);
   const start = () => {
-    act((d) => svc.updateSettings(d, { aiModelDisabled: false }));
     void downloadModel({ wifiOnly });
   };
 
@@ -78,7 +75,7 @@ export default function Model() {
       ) : (
         <View className="gap-item">
           {status.state === "failed" ? <Text className="text-[15px] leading-[20px] text-destructive">{status.message}</Text> : null}
-          <Toggle label="Wi-Fi only" detail="Don't use mobile data for the download" value={wifiOnly} onChange={(next) => act((d) => svc.updateSettings(d, { wifiOnly: next }))} />
+          <Toggle label="Wi-Fi only" detail="Don't use mobile data for the download" value={wifiOnly} onChange={(next) => void updateModelPrefs({ wifiOnly: next })} />
           <Button onPress={start} disabled={status.state === "checking"} className="min-h-[52px]">
             {status.state === "failed" ? "Try again" : `Download, ${size}`}
           </Button>
@@ -92,7 +89,6 @@ export default function Model() {
         message={`This frees ${size}. Paisa goes back to its built-in rules and plain sentences. You can download the model again later.`}
         confirmLabel="Delete model"
         onConfirm={() => {
-          act((d) => svc.updateSettings(d, { aiModelDisabled: true }));
           void deleteModel();
         }}
       />

@@ -82,11 +82,13 @@ describe('book ownership', () => {
   });
 
   test('a restored backup takes the current owner, drops sync marks and keeps this phone lock choice', () => {
-    const current = { ...guestBook(), settings: { ...guestBook().settings, appLock: true } };
+    const current = { ...guestBook(), settings: { ...guestBook().settings, appLock: true, aiModelDisabled: true, wifiOnly: false } };
     const restored = adoptRestoredBook(withSync(guestBook()), current, 'user-a');
     expect(ownerOf(restored)).toBe('user-a');
     expect(restored.sync).toBeUndefined();
     expect(restored.settings.appLock).toBe(true);
+    expect(restored.settings.aiModelDisabled).toBe(true);
+    expect(restored.settings.wifiOnly).toBe(false);
     expect(restored.expenses).toHaveLength(1);
   });
 });

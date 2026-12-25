@@ -22,7 +22,7 @@ import { LockGate } from "../components/paisa/LockGate";
 import { Reminders } from "../components/paisa/Reminders";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
 import { clearOutbox, exportTextFile } from "../lib/device/files";
-import { autoDownloadModel } from "../lib/device/model";
+import { startModelAutoRetry } from "../lib/device/model";
 import { useT } from "../lib/i18n";
 import { getSession, hydrateSession, updateSessionUser, useSession } from "../lib/session";
 import { refreshFromServer, runSync, startSync } from "../lib/sync";
@@ -31,7 +31,7 @@ import { runRecurring } from "../lib/paisa/extras";
 import { todayIso } from "../lib/paisa/utils/date";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
-import { act, damagedSaveRaw, hydrate, isBookReady, isSampleMode, restoreLastGood, retryOpen, retrySave, setSampleMode, startFreshBook, useDb, useHydrated, useSaveStatus } from "../lib/paisa/store";
+import { act, damagedSaveRaw, getDb, hydrate, isBookReady, isSampleMode, restoreLastGood, retryOpen, retrySave, setSampleMode, startFreshBook, useDb, useHydrated, useSaveStatus } from "../lib/paisa/store";
 import { navigationThemes, useAppColorScheme, useThemeColors } from "../lib/theme";
 import { Button } from "../components/ui/Button";
 import { Text } from "../components/ui/Text";
@@ -78,8 +78,6 @@ export default function RootLayout() {
   const hydrated = useHydrated();
   const save = useSaveStatus();
   const theme = useDb().settings.theme;
-  const wifiOnly = useDb().settings.wifiOnly;
-  const aiModelDisabled = useDb().settings.aiModelDisabled;
   const c = useThemeColors();
   // A typeface that fails to load must not keep the app closed: the screens then fall back to the phone's own.
   const [fontsLoaded, fontsFailed] = useFonts(fontFiles);
@@ -135,12 +133,16 @@ export default function RootLayout() {
     return () => sub.remove();
   }, [hydrated, save.readFailed, save.unreadable]);
 
-  // Download the on-device model in the background once settings are known (Wi-Fi only by default).
-  // Deleting the model sets aiModelDisabled so it is not fetched again until the person asks for it.
+  // Download the on-device model in the background using device-wide preferences (Wi-Fi only by default).
+  // Retries on Wi-Fi reconnect and foreground return; deleting opts out until the person asks again.
   useEffect(() => {
     if (!hydrated || isSampleMode()) return;
-    void autoDownloadModel({ wifiOnly, disabled: aiModelDisabled });
-  }, [hydrated, wifiOnly, aiModelDisabled]);
+    const settings = getDb().settings;
+    return startModelAutoRetry({
+      wifiOnly: settings.wifiOnly,
+      aiModelDisabled: settings.aiModelDisabled,
+    });
+  }, [hydrated]);
 
   const t = useT();
   const pushed = (title: string) => ({

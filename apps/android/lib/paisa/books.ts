@@ -80,7 +80,13 @@ export function swapBooks(guestDb: Db, accountDb: Db | null, owner: string): { g
 export function adoptRestoredBook(incoming: Db, current: Db, owner: string): Db {
   const restored = {
     ...incoming,
-    settings: { ...incoming.settings, appLock: current.settings.appLock, language: current.settings.language },
+    settings: {
+      ...incoming.settings,
+      appLock: current.settings.appLock,
+      language: current.settings.language,
+      wifiOnly: current.settings.wifiOnly,
+      aiModelDisabled: current.settings.aiModelDisabled,
+    },
   };
   return adoptBook(restored, owner);
 }
