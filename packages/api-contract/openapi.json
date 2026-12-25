@@ -3520,6 +3520,26 @@
           "health"
         ]
       }
+    },
+    "/ready": {
+      "get": {
+        "description": "Bounded readiness probe checking database connectivity and schema presence (no sensitive details).",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready",
+        "tags": [
+          "health"
+        ]
+      }
     }
   }
 }

@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -6,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .config import get_settings
@@ -59,13 +61,22 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
+        started = time.monotonic()
         response = await call_next(request)
+        duration_ms = round((time.monotonic() - started) * 1000, 1)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Frame-Options", "DENY")
         path = request.url.path
         if path.startswith(("/api/v1/auth/", "/api/v1/admin/", "/api/v1/backups", "/api/v1/card-bill-reviews")) or path == "/api/v1/users/me/export":
             response.headers["Cache-Control"] = "no-store"
+        # Low-cardinality operational measurement only: no bodies, query strings, tokens, emails or amounts.
+        logging.getLogger("paisa.http").info(
+            "method=%s status=%d duration_ms=%.1f",
+            request.method,
+            response.status_code,
+            duration_ms,
+        )
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -86,6 +97,18 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["health"])
     def health():
         return {"ok": True}
+
+    @app.get("/ready", tags=["health"])
+    def ready():
+        """Bounded readiness probe checking database connectivity and schema presence (no sensitive details)."""
+        try:
+            with SessionLocal() as db:
+                db.execute(text("SELECT 1"))
+                db.execute(text("SELECT value FROM counters WHERE name = 'sync'"))
+        except Exception:
+            logging.getLogger("paisa.http").warning("Readiness check failed")
+            return JSONResponse(status_code=503, content={"ready": False, "database": "unavailable"})
+        return {"ready": True, "database": "ok"}
 
     for module in (auth, users, sync, friends, invites, ai, backups, card_bills, admin):
         app.include_router(module.router)
