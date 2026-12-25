@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { useToast } from "@/components/ui/Toast";
-import { backupToDrive, connectDrive, disconnectDrive, driveAvailable, driveConfigured, fetchDriveBackup, useDrive } from "@/lib/device/drive";
+import { backupToDrive, connectDrive, disconnectDrive, driveAvailable, driveConfigured, fetchDriveBackup, useDrive, useLegacyDrivePaused } from "@/lib/device/drive";
 import { success } from "@/lib/haptics";
 import { BackupError } from "@/lib/paisa/backup/backup";
+import { hasBookRecords } from "@/lib/paisa/books";
 import { DriveError, driveMessage } from "@/lib/paisa/drive/errors";
-import { useDb } from "@/lib/paisa/store";
+import { isBookReady, isSampleMode, useDb } from "@/lib/paisa/store";
 
 export const DRIVE_PASSPHRASE_MIN = 6;
 const said = (error: unknown) => (error instanceof DriveError || error instanceof BackupError ? error.message : driveMessage("failed"));
@@ -22,6 +23,7 @@ const said = (error: unknown) => (error instanceof DriveError || error instanceo
  */
 export function DriveBackup({ onRestore }: { onRestore: (text: string, passphrase: string | null) => Promise<void> }) {
   const drive = useDrive();
+  const legacyPaused = useLegacyDrivePaused();
   const toast = useToast();
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState<"connect" | "backup" | "restore" | null>(null);
@@ -29,8 +31,9 @@ export function DriveBackup({ onRestore }: { onRestore: (text: string, passphras
   const [askOff, setAskOff] = useState(false);
   // The "backup found" question steps aside once answered or closed; the same choices stay on the screen.
   const [asked, setAsked] = useState(false);
-  // A phone that has not been set up has nothing to save, only something to restore.
-  const hasBook = useDb().settings.onboardingDone;
+  // Check actual records and readiness (budgets, income, groups or unsent data count even with zero expenses).
+  const db = useDb();
+  const hasBook = !isSampleMode() && isBookReady() && hasBookRecords(db);
 
   const run = async (kind: NonNullable<typeof busy>, work: () => Promise<void>) => {
     setBusy(kind);
@@ -80,6 +83,11 @@ export function DriveBackup({ onRestore }: { onRestore: (text: string, passphras
         </Text>
       ) : drive === null ? (
         <>
+          {legacyPaused ? (
+            <Text className="text-[15px] leading-[20px] text-foreground">
+              An older Google Drive backup connection is paused to keep accounts separate. Reconnect Drive to use it with this account.
+            </Text>
+          ) : null}
           <Field label="Passphrase for Drive backups">
             <Input value={passphrase} onChangeText={setPassphrase} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="At least 6 characters" accessibilityLabel="Passphrase for Drive backups" className="min-h-[52px] text-[17px]" />
           </Field>
