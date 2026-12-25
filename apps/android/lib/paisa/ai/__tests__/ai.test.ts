@@ -49,6 +49,18 @@ describe('model extraction', () => {
     expect(merged.amountPaise).toBe(25000);
     expect(merged).toMatchObject({ description: 'Masala dosa', accountId: 'hdfc', categoryId: 'cat-food', date: '2026-12-20' });
   });
+  test('the model never invents a missing amount even if it replies with one', async () => {
+    const reply = '{"amount":700,"description":"dinner","account":null,"category":"food & drink","date":"2026-12-20"}';
+    const merged = await refineDraft(async () => reply, rules({ amountPaise: null, description: 'Expense' }), ctx);
+    expect(merged.amountPaise).toBeNull();
+    expect(merged).toMatchObject({ description: 'Dinner', categoryId: 'cat-food', date: '2026-12-20' });
+  });
+  test('the model never overrides an amount or date the rules found', async () => {
+    const reply = '{"amount":9999,"description":"masala dosa 9999","account":"hdfc card","category":"food & drink","date":"2026-01-01"}';
+    const merged = await refineDraft(async () => reply, rules({ amountPaise: 120000, date: '2026-12-20' }), ctx);
+    expect(merged.amountPaise).toBe(120000);
+    expect(merged.date).toBe('2026-12-20');
+  });
   test('the model only fills what the rules left empty', () => {
     const fields = readModelFields('{"amount":null,"description":"tea","account":"hdfc card","category":"other","date":null}', ctx);
     const merged = mergeDraft(rules({ description: 'Chai', accountId: 'cash', categoryId: 'cat-food' }), fields, ctx);

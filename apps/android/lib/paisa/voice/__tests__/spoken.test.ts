@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { emptyDb, type Db } from "../../db";
 import * as svc from "../../services";
+import { refineDraft } from "../../ai/extract";
+import type { VoiceContext } from "../context";
 import { readSpoken, spokenIsComplete, spokenToInput } from "../spoken";
 
 const TODAY = "2026-12-24";
@@ -86,5 +88,63 @@ describe("a spoken split", () => {
     const { db, expense } = svc.createExpense(b.db, input);
     expect(expense.shares.find((s) => s.personId === b.rohan)?.owedPaise).toBe(60_000);
     expect(svc.expenses(db)).toHaveLength(1);
+  });
+
+  it("keeps missing amounts incomplete even if the model suggests ₹700", async () => {
+    const b = book();
+    const heard = readSpoken(b.db, "I paid for dinner yesterday", TODAY);
+    expect(heard.draft.amountPaise).toBeNull();
+    expect(spokenIsComplete(heard)).toBe(false);
+    expect(() => spokenToInput(b.db, heard, TODAY)).toThrow("Enter an amount");
+
+    const ctx: VoiceContext = {
+      today: TODAY,
+      meId: b.meId,
+      groupId: heard.groupId,
+      accounts: svc.accounts(b.db),
+      categories: svc.categories(b.db),
+      members: svc.people(b.db).filter((p) => !p.isMe),
+    };
+    const merged = await refineDraft(
+      async () => '{"amount":700,"description":"dinner","account":null,"category":null,"date":"2026-12-20"}',
+      heard.draft,
+      ctx,
+    );
+    const refined = { ...heard, draft: merged };
+    expect(refined.draft.amountPaise).toBeNull();
+    expect(spokenIsComplete(refined)).toBe(false);
+    expect(() => spokenToInput(b.db, refined, TODAY)).toThrow("Enter an amount");
+  });
+
+  it("keeps ₹1200 and yesterday's date even when the model disagrees, and keeps displayed/saved dates aligned", async () => {
+    const b = book();
+    const heard = readSpoken(b.db, "I paid 1200 for dinner yesterday", TODAY);
+    const ctx: VoiceContext = {
+      today: TODAY,
+      meId: b.meId,
+      groupId: heard.groupId,
+      accounts: svc.accounts(b.db),
+      categories: svc.categories(b.db),
+      members: svc.people(b.db).filter((p) => !p.isMe),
+    };
+    const merged = await refineDraft(
+      async () => '{"amount":999,"description":"dinner","account":null,"category":null,"date":"2026-01-01"}',
+      heard.draft,
+      ctx,
+    );
+    expect(merged.amountPaise).toBe(120_000);
+    expect(merged.date).toBe("2026-12-23");
+    expect(spokenToInput(b.db, { ...heard, draft: merged }, TODAY).date).toBe("2026-12-23");
+
+    // Valid gap-fill date when transcript omitted one, and fallback to today when both are missing.
+    const noDate = readSpoken(b.db, "I paid 500 for dinner", TODAY);
+    expect(spokenToInput(b.db, noDate, TODAY).date).toBe(TODAY);
+    const gapFilled = await refineDraft(
+      async () => '{"amount":null,"description":"dinner","account":null,"category":null,"date":"2026-12-22"}',
+      noDate.draft,
+      ctx,
+    );
+    expect(gapFilled.date).toBe("2026-12-22");
+    expect(spokenToInput(b.db, { ...noDate, draft: gapFilled }, TODAY).date).toBe("2026-12-22");
   });
 });
