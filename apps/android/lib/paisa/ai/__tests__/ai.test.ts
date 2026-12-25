@@ -78,6 +78,23 @@ describe('model extraction', () => {
   });
 });
 
+import { phraseFacts, semanticsPreserved } from '../guard';
+
+describe('semantic guards on AI phrasing', () => {
+  test('rejects flipped trend direction and swapped currency symbols', async () => {
+    const facts = ['Your spending increased by 12% in December: ₹12,400.00.'];
+    expect(semanticsPreserved('Your spending increased by 12% in December: ₹12,400.00.', facts)).toBe(true);
+    expect(semanticsPreserved('Your spending decreased by 12% in December: ₹12,400.00.', facts)).toBe(false);
+    expect(semanticsPreserved('Your spending increased by 12% in December: $12,400.00.', facts)).toBe(false);
+
+    const flipped = await phraseFacts(
+      async () => 'Your spending decreased by 12% at ₹12,400.00.',
+      { facts, plain: 'Spending increased by 12%: ₹12,400.00.', maxWords: 20 },
+    );
+    expect(flipped).toEqual({ text: 'Spending increased by 12%: ₹12,400.00.', aiPhrased: false });
+  });
+});
+
 describe('model file check', () => {
   const magic = Uint8Array.from([0x47, 0x47, 0x55, 0x46]);
   test('only the exact size with the right first bytes is kept', () => {

@@ -24,9 +24,39 @@ const PHRASE_SYSTEM =
 
 const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
+const INCREASE_WORDS = /\b(increased|increase|rose|risen|higher|more than|up by|grew)\b/i;
+const DECREASE_WORDS = /\b(decreased|decrease|dropped|fell|lower|less than|down by|reduced)\b/i;
+const CURRENCY_MARKERS: readonly [string, RegExp][] = [
+  ['INR', /(?:₹|\bINR\b|\bRs\.?\b)/i],
+  ['USD', /(?:\$|\bUSD\b)/i],
+  ['EUR', /(?:€|\bEUR\b)/i],
+  ['GBP', /(?:£|\bGBP\b)/i],
+];
+
+/**
+ * Checks that generated prose preserves trend direction and currency symbols found in `facts`.
+ * Prevents a model from rewriting "spending increased by 12%" as "decreased by 12%" or swapping ₹ for $.
+ */
+export function semanticsPreserved(text: string, facts: readonly string[]): boolean {
+  const joined = facts.join(' | ');
+  const factUp = INCREASE_WORDS.test(joined);
+  const factDown = DECREASE_WORDS.test(joined);
+  const textUp = INCREASE_WORDS.test(text);
+  const textDown = DECREASE_WORDS.test(text);
+  if (factUp && !factDown && textDown) return false;
+  if (factDown && !factUp && textUp) return false;
+  if (!factUp && !factDown && (textUp || textDown)) return false;
+
+  const factCurrencies = new Set(CURRENCY_MARKERS.filter(([, re]) => re.test(joined)).map(([code]) => code));
+  for (const [code, re] of CURRENCY_MARKERS) {
+    if (re.test(text) && !factCurrencies.has(code)) return false;
+  }
+  return true;
+}
+
 /**
  * Asks the model to say the facts more naturally. The plain sentence is used instead whenever the model
- * fails, says nothing, runs long or mentions a number the app did not work out.
+ * fails, says nothing, runs long, flips direction/currency, or mentions a number the app did not work out.
  */
 export async function phraseFacts(
   generate: Generate,
@@ -37,7 +67,9 @@ export async function phraseFacts(
     const user = `${input.question ? `Question: ${input.question}\n` : ''}Facts:\n${input.facts.map((fact) => `- ${fact}`).join('\n')}\nWrite at most ${input.maxWords} words.`;
     const raw = await generate({ system: PHRASE_SYSTEM, user, maxTokens: input.maxWords * 3 });
     const text = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\s+/g, ' ').trim();
-    if (!text || wordCount(text) > input.maxWords || !numbersGrounded(text, input.facts)) return fallback;
+    if (!text || wordCount(text) > input.maxWords || !numbersGrounded(text, input.facts) || !semanticsPreserved(text, input.facts)) {
+      return fallback;
+    }
     return { text, aiPhrased: true };
   } catch {
     return fallback;

@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import anyio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -15,6 +16,7 @@ from ..security import current_user
 
 router = APIRouter(prefix="/api/v1", tags=["reading"])
 CARD_OFFERS = json.loads((Path(__file__).resolve().parent.parent / "data" / "card_offers.json").read_text())
+_inference_slots = anyio.Semaphore(2)
 
 SPEND_KIND_KEYS = {"dining", "groceries", "transport", "bills", "shopping", "entertainment", "travel", "other"}
 
@@ -62,14 +64,18 @@ async def parse_receipt(image: UploadFile = File(...), group_id: str = Form(defa
     """Returns a draft for the person to check. Nothing is saved here, and the photo is dropped when this returns."""
     data = await _picture(image)
     _count_read(user)
-    return receipt_draft(reader(RECEIPT_PROMPT, data), group_id or None)
+    async with _inference_slots:
+        raw = await anyio.to_thread.run_sync(reader, RECEIPT_PROMPT, data)
+    return receipt_draft(raw, group_id or None)
 
 
 @router.post("/ai/parse-upi-screenshot")
 async def parse_upi_screenshot(image: UploadFile = File(...), user: User = Depends(current_user), reader: Reader = Depends(get_reader)):
     data = await _picture(image)
     _count_read(user)
-    return screenshot_reading(reader(SCREENSHOT_PROMPT, data))
+    async with _inference_slots:
+        raw = await anyio.to_thread.run_sync(reader, SCREENSHOT_PROMPT, data)
+    return screenshot_reading(raw)
 
 
 @router.post("/ai/parse-voice")
