@@ -40,6 +40,10 @@ describe("App routing and homepage", () => {
     expect(pre).toContain('href="/privacy-policy"');
     expect(pre).toContain('href="/terms"');
     expect(pre).toContain('href="/delete-account"');
+    expect(pre).toContain("Receipt of authorship");
+    expect(pre).toContain("Kuldeep Pal");
+    expect(pre).toContain("kuldeep-pal.dev");
+    expect(pre).toContain('href="https://kuldeep-pal.dev"');
     expect(HOME_SCREENS).toHaveLength(8);
     for (const screen of HOME_SCREENS) {
       expect(pre).toContain(screen.src);
@@ -50,6 +54,8 @@ describe("App routing and homepage", () => {
     );
     expect(live).toContain("Get it on Google Play");
     expect(live).toContain("View on GitHub");
+    expect(live).toContain("Contribute on GitHub");
+    expect(live).toContain('href="https://github.com/kuldeep27396/paisa-android-app"');
     expect(live).not.toContain("Coming to Google Play.");
   });
 });

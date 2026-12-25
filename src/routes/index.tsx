@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   APP_NAME,
   CONTACT_EMAIL,
+  DEVELOPER_NAME,
+  DEVELOPER_WEBSITE,
+  DEVELOPER_WEBSITE_LABEL,
   REPO_PUBLIC,
   REPO_URL,
   WEBSITE_URL,
@@ -172,6 +175,7 @@ export function HomePage({
             <a href="#how-it-works" className="flex min-h-[44px] items-center hover:text-white">How it works</a>
             <a href="#screens" className="flex min-h-[44px] items-center hover:text-white">Screens</a>
             <a href="#your-data" className="flex min-h-[44px] items-center hover:text-white">Privacy</a>
+            <a href="#builder" className="flex min-h-[44px] items-center hover:text-white">Builder</a>
             {repoPublic ? (
               <a
                 href={REPO_URL}
@@ -440,8 +444,125 @@ export function HomePage({
           </div>
         </section>
 
+        {/* Builder & source — presented as an itemized ledger receipt */}
+        <section id="builder" className="py-16 sm:py-24">
+          <div className="mx-auto grid max-w-[1160px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr]">
+            <div>
+              <p className="ph-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--ph-cobalt)]">
+                Built in the open
+              </p>
+              <h2 className="mt-3 text-[28px] font-bold tracking-[-0.02em] sm:text-[38px]">
+                One person&apos;s name is on the receipt.
+              </h2>
+              <p className="mt-4 max-w-[540px] text-[17px] leading-[1.65] text-[var(--ph-muted)]">
+                Paisa isn&apos;t backed by an ad network or a growth team. If something breaks, feels confusing in Hindi, or could split bills better, you can reach the builder directly — or read and improve the code yourself.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                {repoPublic ? (
+                  <a
+                    href={REPO_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--ph-cobalt)] px-6 text-[16px] font-semibold text-white hover:opacity-95"
+                  >
+                    Contribute on GitHub
+                  </a>
+                ) : null}
+                <a
+                  href={DEVELOPER_WEBSITE}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--ph-line)] bg-[var(--ph-paper)] px-6 text-[16px] font-semibold text-[var(--ph-ink)] hover:bg-[var(--ph-mist)]"
+                >
+                  {DEVELOPER_WEBSITE_LABEL} ↗
+                </a>
+              </div>
+            </div>
+
+            <div className="ph-receipt-wrap mx-auto w-full max-w-[400px] lg:ml-auto lg:mr-0">
+              <div className="ph-receipt rounded-t-2xl border-x border-t border-[var(--ph-line)] px-6 pb-10 pt-6 sm:px-7">
+                <div className="flex items-baseline justify-between border-b border-dashed border-[var(--ph-line)] pb-4">
+                  <span className="ph-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--ph-ink)]">
+                    Receipt of authorship
+                  </span>
+                  <span className="ph-mono text-[11px] text-[var(--ph-muted)]">ENTRY #001</span>
+                </div>
+
+                <dl className="divide-y divide-dashed divide-[var(--ph-line)] text-[14px]">
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                      Builder
+                    </dt>
+                    <dd className="font-semibold text-[var(--ph-ink)]">{DEVELOPER_NAME}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                      Direct line
+                    </dt>
+                    <dd>
+                      <a
+                        href={DEVELOPER_WEBSITE}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ph-mono font-semibold text-[var(--ph-cobalt)] underline underline-offset-4 hover:opacity-80"
+                      >
+                        {DEVELOPER_WEBSITE_LABEL}
+                      </a>
+                    </dd>
+                  </div>
+                  {repoPublic ? (
+                    <div className="flex items-center justify-between gap-4 py-3">
+                      <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                        Source
+                      </dt>
+                      <dd>
+                        <a
+                          href={REPO_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[var(--ph-cobalt)] underline underline-offset-4 hover:opacity-80"
+                        >
+                          GitHub ↗
+                        </a>
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                      Ads
+                    </dt>
+                    <dd className="ph-mono text-[var(--ph-ink)]">₹0.00</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                      Trackers
+                    </dt>
+                    <dd className="ph-mono text-[var(--ph-ink)]">₹0.00</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="ph-mono text-[12px] uppercase tracking-[0.08em] text-[var(--ph-muted)]">
+                      SMS read
+                    </dt>
+                    <dd className="ph-mono text-[var(--ph-ink)]">₹0.00</dd>
+                  </div>
+                </dl>
+
+                <div className="mt-1 flex items-baseline justify-between border-t-2 border-[var(--ph-ink)] pt-4">
+                  <span className="ph-mono text-[12px] font-bold uppercase tracking-[0.12em] text-[var(--ph-ink)]">
+                    Total hidden
+                  </span>
+                  <span className="ph-mono text-[22px] font-bold text-[var(--ph-ink)]">₹0.00</span>
+                </div>
+                <p className="mt-3 text-[12px] leading-[1.5] text-[var(--ph-muted)]">
+                  No intermediaries. Feedback, bug reports and pull requests go straight to the author.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Get Paisa */}
-        <section className="py-16 sm:py-24">
+        <section className="pb-16 pt-2 sm:pb-24">
           <div className="mx-auto max-w-[1160px] px-5 sm:px-8">
             <div className="rounded-[24px] bg-[var(--ph-cobalt)] px-6 py-12 text-white sm:px-12 sm:py-16">
               <h2 className="max-w-[640px] text-[28px] font-extrabold tracking-[-0.02em] sm:text-[40px]">
@@ -449,7 +570,7 @@ export function HomePage({
               </h2>
               <p className="mt-4 max-w-[600px] text-[17px] leading-[1.6] text-white/90">
                 {repoPublic
-                  ? "Paisa is free on Android and open source. Explore the code, run a local preview or suggest improvements on GitHub."
+                  ? "Paisa is free on Android. Explore the code, run a local preview or suggest improvements on GitHub."
                   : "We're preparing Paisa for open-source contributions and a public Google Play release."}
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -498,8 +619,29 @@ export function HomePage({
 
       <footer className="border-t border-[var(--ph-line)] py-10">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4 px-5 text-sm text-[var(--ph-muted)] sm:px-8">
-          <p className="font-semibold text-[var(--ph-ink)]">{APP_NAME}</p>
+          <p className="text-[var(--ph-muted)]">
+            <span className="font-semibold text-[var(--ph-ink)]">{APP_NAME}</span>
+            {" · Built by "}
+            <a
+              href={DEVELOPER_WEBSITE}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-[var(--ph-ink)] underline underline-offset-4 hover:text-[var(--ph-cobalt)]"
+            >
+              {DEVELOPER_NAME}
+            </a>
+          </p>
           <div className="flex flex-wrap items-center gap-5">
+            {repoPublic ? (
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-[44px] items-center hover:text-[var(--ph-ink)]"
+              >
+                GitHub
+              </a>
+            ) : null}
             <Link to="/privacy-policy" className="flex min-h-[44px] items-center hover:text-[var(--ph-ink)]">
               Privacy policy
             </Link>
