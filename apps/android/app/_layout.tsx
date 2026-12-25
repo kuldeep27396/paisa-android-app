@@ -17,11 +17,12 @@ import { PreviewTextSelection } from "../components/preview-text-selection";
 import { SimulatorGuard } from "../components/simulator-guard";
 import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
-import { ClerkGate } from "../components/paisa/ClerkSignIn";
+import { ProviderGate } from "../components/paisa/AuthMethods";
 import { LockGate } from "../components/paisa/LockGate";
 import { Reminders } from "../components/paisa/Reminders";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
 import { clearOutbox, exportTextFile } from "../lib/device/files";
+import { autoDownloadModel } from "../lib/device/model";
 import { cleanReceipts } from "../lib/device/receipts";
 import { useT } from "../lib/i18n";
 import { getSession, hydrateSession, updateSessionUser, useSession } from "../lib/session";
@@ -78,6 +79,8 @@ export default function RootLayout() {
   const hydrated = useHydrated();
   const save = useSaveStatus();
   const theme = useDb().settings.theme;
+  const wifiOnly = useDb().settings.wifiOnly;
+  const aiModelDisabled = useDb().settings.aiModelDisabled;
   const c = useThemeColors();
   // A typeface that fails to load must not keep the app closed: the screens then fall back to the phone's own.
   const [fontsLoaded, fontsFailed] = useFonts(fontFiles);
@@ -130,6 +133,13 @@ export default function RootLayout() {
     return () => sub.remove();
   }, [hydrated]);
 
+  // Download the on-device model in the background once settings are known (Wi-Fi only by default).
+  // Deleting the model sets aiModelDisabled so it is not fetched again until the person asks for it.
+  useEffect(() => {
+    if (!hydrated || isSampleMode()) return;
+    void autoDownloadModel({ wifiOnly, disabled: aiModelDisabled });
+  }, [hydrated, wifiOnly, aiModelDisabled]);
+
   const t = useT();
   const pushed = (title: string) => ({
     headerShown: true,
@@ -157,7 +167,7 @@ export default function RootLayout() {
   if (!entranceReady || !hydrated || (!fontsLoaded && !fontsFailed)) return null;
 
   return (
-    <ClerkGate>
+    <ProviderGate>
     // Native gesture components need this root, and Expo Router does not provide it.
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -221,7 +231,7 @@ export default function RootLayout() {
         </PreviewErrorReporter>
       </SafeAreaProvider>
     </GestureHandlerRootView>
-    </ClerkGate>
+    </ProviderGate>
   );
 }
 

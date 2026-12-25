@@ -10,7 +10,7 @@ from app.mail import get_mailer
 from app.main import app
 from app.models import EmailVerification, User
 from app.routers import auth as routers_auth
-from app.routers.auth import get_google_verifier
+from app.routers.auth import get_clerk_verifier, get_clerk_user_lookup
 
 from .conftest import Phone
 
@@ -62,22 +62,26 @@ def test_verify_email_is_limited_per_hour(client, monkeypatch):
     assert client.post("/api/v1/auth/verify-email", headers=dana.headers).status_code == 429
 
 
-def test_google_sign_in_marks_a_returning_account_verified(client):
-    app.dependency_overrides[get_google_verifier] = lambda: lambda token: {"sub": "google-123", "email": "dev@example.com", "name": "Dev", "email_verified": True}
-    first = client.post("/api/v1/auth/google", json={"id_token": "x"}).json()
+def test_clerk_sign_in_marks_a_returning_account_verified(client):
+    app.dependency_overrides[get_clerk_verifier] = lambda: lambda token: {"sub": "c-123", "email": "dev@example.com", "email_verified": True}
+    app.dependency_overrides[get_clerk_user_lookup] = lambda: lambda sub: {"email": "dev@example.com", "name": "Dev", "email_verified": True}
+    first = client.post("/api/v1/auth/clerk", json={"token": "x"}).json()
     assert first["user"]["email_verified"] is True
-    # A row from before Google sign-in confirmed the address: the next sign-in repairs it.
+    assert first["user"]["provider"] == "clerk"
+    assert first["user"]["clerk_id"] == "c-123"
+    # A row from before Clerk confirmed the address: the next sign-in repairs it.
     with SessionLocal() as db:
         user = db.get(User, first["user"]["id"])
         user.email_verified = False
         db.commit()
-    second = client.post("/api/v1/auth/google", json={"id_token": "x"}).json()
+    second = client.post("/api/v1/auth/clerk", json={"token": "x"}).json()
     assert second["user"]["id"] == first["user"]["id"]
     assert second["user"]["email_verified"] is True
 
 
-def test_an_unverified_google_email_does_not_confirm_the_account(client):
-    app.dependency_overrides[get_google_verifier] = lambda: lambda token: {"sub": "google-456", "email": "new@example.com", "name": "New", "email_verified": False}
-    body = client.post("/api/v1/auth/google", json={"id_token": "x"}).json()
+def test_an_unverified_clerk_email_does_not_confirm_the_account(client):
+    app.dependency_overrides[get_clerk_verifier] = lambda: lambda token: {"sub": "c-456"}
+    app.dependency_overrides[get_clerk_user_lookup] = lambda: lambda sub: {"email": "new@example.com", "name": "New", "email_verified": False}
+    body = client.post("/api/v1/auth/clerk", json={"token": "x"}).json()
     assert body["user"]["email"] == "new@example.com"
     assert body["user"]["email_verified"] is False

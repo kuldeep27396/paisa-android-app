@@ -38,7 +38,7 @@ export function hasBookRecords(db: Db): boolean {
   );
 }
 
-const DEVICE_PREFS = ['theme', 'language', 'currencyCode', 'appLock', 'wifiOnly', 'remindOwed', 'monthSummary'] as const;
+const DEVICE_PREFS = ['theme', 'language', 'currencyCode', 'appLock', 'wifiOnly', 'aiModelDisabled', 'remindOwed', 'monthSummary'] as const;
 
 /** An empty book for an owner. Phone preferences (appearance, language) carry over; records never do. */
 export function freshBook(owner: string, prefsFrom?: Db): Db {

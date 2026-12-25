@@ -3,15 +3,13 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ClerkReauthButton } from "@/components/paisa/ClerkSignIn";
-import { GoogleButton } from "@/components/paisa/GoogleButton";
+import { ReauthButton } from "@/components/paisa/AuthMethods";
 import { ConfirmSheet, Field, useMoney } from "@/components/paisa/kit";
 import { OfflineBanner } from "@/components/paisa/remote";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { canExport, exportTextFile } from "@/lib/device/files";
-import { googleIdToken } from "@/lib/device/googleSignIn";
 import { cleanReceipts } from "@/lib/device/receipts";
 import { readable } from "@/lib/layout";
 import { expensesCsv } from "@/lib/paisa/backup/csv";
@@ -21,7 +19,6 @@ import { act, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
 import { endSession, useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
-import { clerkConfigured } from "@/services/config";
 
 /** Deleting the account, or with no account, everything on this phone. It warns and explains, and never blocks. */
 export default function DeleteAccount() {
@@ -55,7 +52,7 @@ export default function DeleteAccount() {
   };
 
   /** Asks again who it is, then deletes on the server, and only then clears this phone. */
-  const deleteAccount = async (proof: { password: string } | { googleIdToken: string } | { clerkToken: string }) => {
+  const deleteAccount = async (proof: { password: string } | { clerkToken: string }) => {
     setBusy(true);
     setError(null);
     try {
@@ -67,15 +64,6 @@ export default function DeleteAccount() {
       setBusy(false);
     }
   };
-  const withGoogle = async () => {
-    try {
-      const idToken = await googleIdToken();
-      if (idToken) await deleteAccount({ googleIdToken: idToken });
-    } catch (e) {
-      setError(messageOf(e));
-    }
-  };
-
   const body = "text-[15px] leading-[22px] text-foreground";
   const heading = "text-[17px] font-semibold leading-[22px] text-foreground";
   return (
@@ -127,16 +115,15 @@ export default function DeleteAccount() {
                     {busy ? "Deleting…" : "Delete account and all data"}
                   </Button>
                 </>
-              ) : clerkConfigured && session.user.clerkId ? (
+              ) : session.user.clerkId ? (
                 <>
-                  <Text className={body}>Confirm with Clerk once more, and your account is deleted straight after.</Text>
-                  <ClerkReauthButton expectedClerkId={session.user.clerkId} disabled={busy} onToken={(token) => void deleteAccount({ clerkToken: token })} onError={setError} />
+                  <Text className={body}>Confirm once more, and your account is deleted straight after.</Text>
+                  <ReauthButton expectedProviderId={session.user.clerkId} disabled={busy} onToken={(token) => void deleteAccount({ clerkToken: token })} onError={setError} />
                   {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
                 </>
               ) : (
                 <>
-                  <Text className={body}>Sign in with Google once more, and your account is deleted straight after.</Text>
-                  <GoogleButton onPress={withGoogle} busy={busy} />
+                  <Text className={body}>Sign in with your email and password once more, and your account is deleted straight after.</Text>
                   {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
                 </>
               )}

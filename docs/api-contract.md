@@ -30,11 +30,10 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 |---|---|---|
 | `POST /api/v1/auth/signup` | `email`, `password`, `display_name`, **v5** `terms_accepted` (true when the person ticked the box) | **v2** `{ access_token, refresh_token, user }` |
 | `POST /api/v1/auth/login` | `email`, `password` | **v2** `{ access_token, refresh_token, user }` |
-| `POST /api/v1/auth/google` | `id_token` (Google's ID token from the phone), **v5** `terms_accepted` | **v2** `{ access_token, refresh_token, user }` |
 | **v6** `POST /api/v1/auth/clerk` | `token` (a Clerk session token from the phone), `terms_accepted` | `{ access_token, refresh_token, user }`. The server verifies the token against Clerk's JWKS (`CLERK_JWKS_URL`), finds or links the account by `clerk_id` / verified email, else creates it (`provider: "clerk"`) |
 | **v2** `POST /api/v1/auth/refresh` | `refresh_token` (no `Authorization` header, no idempotency key) | `{ access_token, refresh_token }` |
 | `POST /api/v1/auth/logout` | **v2** `refresh_token` (so you can end it) | `204` |
-| `POST /api/v1/auth/reauth` | `password` or `id_token` | `{ reauth_token }`, short-lived |
+| `POST /api/v1/auth/reauth` | `password` or `clerk_token` | `{ reauth_token }`, short-lived |
 | **v3** `POST /api/v1/auth/password-reset` | `email` | `204` whether or not the address has an account. `400` with `detail` while the server has no email set up |
 | **v3** `POST /api/v1/auth/password-reset/confirm` (called by the website's `/reset-password/<token>` page) | `token`, `password` | `204`; `400` when the link is expired or used |
 | **v4** `POST /api/v1/auth/verify-email` (signed in) | — | `204` (also when already confirmed). `400` with `detail` while the server has no email set up; `429` over the hourly limit |
@@ -42,9 +41,9 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 
 **v3 (24 Dec, evening):** the two password-reset rows above, and `POST /auth/login` answers **`429`** with `detail` after 8 wrong passwords for one email address within 15 minutes. The app shows the `detail` of a `429` like it does for `400`.
 
-**v4 (24 Dec, night):** the two email-verification rows above. `email_verified` is true once the person opened the link in a confirmation email; Google sign-in confirms its address on the spot. A false value never blocks sign-in.
+**v4 (24 Dec, night):** the two email-verification rows above. `email_verified` is true once the person opened the link in a confirmation email. A false value never blocks sign-in.
 
-`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at, clerk_id }` with `provider` `"email"`, `"google"` or `"clerk"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have. **v6:** `clerk_id` is the Clerk user id or `null`.
+`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at, clerk_id }` with `provider` `"email"` or `"clerk"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have. **v6:** `clerk_id` is the Clerk user id or `null`.
 
 ### Silent token refresh (v2)
 - The phone keeps `access_token` and `refresh_token` together in its protected storage.
@@ -53,7 +52,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 - `/auth/refresh` answering any `4xx` means the refresh token is no longer good: the person is signed out on the phone. A `5xx`, or no connection, does **not** sign them out.
 - A second `401` on the retried request signs the person out.
 - A sign-in saved before this change has no refresh token; its first `401` signs the person out, as before.
-- `signup`, `login`, `google` and `logout` are never refreshed or retried. A wrong email or password there may be `401` or `400`; `detail` is shown either way.
+- `signup`, `login` and `logout` are never refreshed or retried. A wrong email or password there may be `401` or `400`; `detail` is shown either way.
 - **Wrong password on `/auth/reauth` must be `400` (with `detail`), not `401`**: a `401` there is treated like any other expired access token.
 
 ## The signed-in person

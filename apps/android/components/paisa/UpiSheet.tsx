@@ -11,12 +11,14 @@ import { Text } from "@/components/ui/Text";
 import { useToast } from "@/components/ui/Toast";
 import { copyText } from "@/lib/device/clipboard";
 import { canShareImage, shareImage } from "@/lib/device/files";
+import { ocrAvailable, recognizeText } from "@/lib/device/ocr";
 import { addReceipt, receiptsAvailable, receiptUri } from "@/lib/device/receipts";
 import { openUpiApp, shareMessage } from "@/lib/device/upi";
 import { success } from "@/lib/haptics";
 import type { Debt } from "@/lib/paisa/domain/types";
 import { settleFriend, undoSettlements } from "@/lib/paisa/extras";
 import * as svc from "@/lib/paisa/services";
+import { parseUpiOcrText } from "@/lib/paisa/ocr/parse";
 import { payerSaysPaid, receiverConfirms, setUtr, startPending } from "@/lib/paisa/social";
 import { act, actWith, useDb } from "@/lib/paisa/store";
 import { upiPayLink, upiRequestMessage } from "@/lib/paisa/upi/upi";
@@ -162,6 +164,23 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     if (!uri) return;
     setReadingProof(true);
     try {
+      const localText = ocrAvailable ? await recognizeText(uri) : null;
+      const localReading = localText ? parseUpiOcrText(localText) : null;
+      if (localReading?.utr) {
+        const utr = localReading.utr;
+        act((current) => setUtr(current, pendingIds ?? [], utr));
+        setProof(localReading.amountPaise !== null && localReading.amountPaise !== debt.amountPaise
+          ? `UPI reference ${utr} saved. The screenshot shows ${money(localReading.amountPaise)}, not ${amount}; check which is right.`
+          : `UPI reference ${utr} saved with this payment.`);
+        return;
+      }
+      if (localText) {
+        const serverOn = await api.aiCapabilities().then((caps) => caps.screenshotReading).catch(() => false);
+        if (!serverOn) {
+          setProof("No UPI reference number could be read from that screenshot.");
+          return;
+        }
+      }
       const reading = await api.parseUpiScreenshot({ imageUri: uri });
       if (!reading.read) setProof("Demo mode: no server is connected yet, so the screenshot was not read.");
       else if (!reading.utr) setProof("No UPI reference number could be read from that screenshot.");

@@ -1,6 +1,6 @@
 # Paisa — Google Play form answers
 
-Checked on 25 December 2026 against the beta build as it is configured today: bill-photo reading switched off (`AI_PROVIDER=none`, and the app now checks availability before asking for a photo), Google sign-in and Drive backup not switched on (no client ID set yet). Where an answer would change when those are switched on, it says so. Fill the Play Console forms in this order. The guide that goes with this page is `README.md` in this folder.
+Checked on 25 December 2026 against the beta build as it is configured today: bill-photo reading switched off (`AI_PROVIDER=none`, and the app now checks availability before asking for a photo), direct Google sign-in removed in favor of Clerk, and Drive backup not switched on (no client ID set yet). Where an answer would change when those are switched on, it says so. Fill the Play Console forms in this order. The guide that goes with this page is `README.md` in this folder.
 
 ## 1. Create the app in Play Console
 - App name: Paisa: Split Bills & Budgets
@@ -56,7 +56,7 @@ This section changed completely on 24 December, when Paisa got accounts and a se
 - Does your app collect or share any of the required user data types? **Yes**
 - Is all of the user data collected by your app encrypted in transit? Yes, as long as your server is reached over https only.
 - Do you provide a way for users to request that their data is deleted? Yes.
-- Account creation: Yes, with email and password, and with Google.
+- Account creation: Yes, with email and password, and optionally with Clerk (email code, Google through Clerk, or Clerk password).
 - Delete account URL: https://paisa-pals.vercel.app/delete-account
 
 Data types to declare as collected (purpose: App functionality and Account management; not used for advertising or analytics):
@@ -132,7 +132,8 @@ Storage, draw-over-other-apps and advertising ID permissions are blocked. The ap
 
 ## Changed on 25 Dec (beta readiness)
 - Photo reading: switched off in the beta build (`AI_PROVIDER=none`). The app asks the server (`GET /ai/capabilities`) and says reading is unavailable before offering the camera, with manual entry kept one tap away. Data safety therefore declares no photo sent to be read for this build (see the Photos row).
-- Google sign-in and Drive backup: still not switched on (no Android client ID configured yet). The listing no longer promises a daily Drive backup. When they are switched on, re-check the Data safety answers for the Drive transfer (phone straight to the person's Drive) and for Google account identifiers.
+- Drive backup: still not switched on (no client ID configured yet). The listing no longer promises a daily Drive backup. When switched on, re-check the Data safety answers for the Drive transfer (phone straight to the person's Drive).
+- Clerk sign-in: optional and off until keys are set — see `docs/beta-operations.md` for setup. When switched on, declare the email address as shared with Clerk, Inc. for authentication.
 - Account books are kept apart on the phone: signing out puts an account's book away and opens the guest book, and records made without an account are only attached to an account after the person explicitly chooses it at sign-in.
 - Terms must be accepted before syncing or sharing; reports and blocking exist in the app (report a person from their screen, block accepted friends); website deletion requests are recorded and fulfilled by the owner after confirming identity by email.
 - Listing corrected: no bill-photo reading claim, no daily Drive backup claim, speech input qualified to phones that offer it. Card rewards remain labelled estimates; the starter rates still need checking against issuer terms before any stronger claim (see `docs/beta-operations.md`).

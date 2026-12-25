@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from app.main import app
-from app.routers.auth import get_google_verifier
+from app.routers.auth import get_clerk_verifier, get_clerk_user_lookup
 
 from .conftest import Phone, befriend, person
 
@@ -29,12 +29,15 @@ def test_terms_gate_blocks_sync_and_requests_until_accepted(client, bala):
     assert phone.put("people", "me", person("New", None, is_me=True)).status_code == 200
 
 
-def test_signup_checkbox_and_google_sign_in_record_acceptance(client, asha):
+def test_signup_checkbox_and_clerk_sign_in_record_acceptance(client, asha):
     checked = signup(client, "checked@example.com", terms_accepted=True)
     assert checked.json()["user"]["terms_accepted_at"]
-    app.dependency_overrides[get_google_verifier] = lambda: lambda token: {"sub": "g-1", "email": "g@example.com", "name": "G", "email_verified": True}
-    google = client.post("/api/v1/auth/google", json={"id_token": "x", "terms_accepted": True})
-    assert google.json()["user"]["terms_accepted_at"]
+    app.dependency_overrides[get_clerk_verifier] = lambda: lambda token: {"sub": "c-1"}
+    app.dependency_overrides[get_clerk_user_lookup] = lambda: lambda sub: {"email": "clerk@example.com", "name": "Clerk Person", "email_verified": True}
+    clerk = client.post("/api/v1/auth/clerk", json={"token": "x", "terms_accepted": True})
+    assert clerk.json()["user"]["terms_accepted_at"]
+    assert clerk.json()["user"]["provider"] == "clerk"
+    assert clerk.json()["user"]["clerk_id"] == "c-1"
 
 
 def test_blocking_an_accepted_friend_stops_requests_and_lookups(client, asha, bala):

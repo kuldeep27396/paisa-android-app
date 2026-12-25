@@ -154,14 +154,13 @@ function upload(field: string, uri: string, name: string, type: string, extra: R
 const realApi: Api = {
   signUpWithEmail: async (input) => session(await request("POST", "/api/v1/auth/signup", { credentials: true, body: { email: input.email, password: input.password, display_name: input.displayName, terms_accepted: input.termsAccepted === true } })),
   signInWithEmail: async (input) => session(await request("POST", "/api/v1/auth/login", { credentials: true, body: input })),
-  signInWithGoogle: async (input) => session(await request("POST", "/api/v1/auth/google", { credentials: true, body: { id_token: input.idToken, terms_accepted: input.termsAccepted === true } })),
   signInWithClerk: async (input) => session(await request("POST", "/api/v1/auth/clerk", { credentials: true, body: { token: input.token, terms_accepted: input.termsAccepted === true } })),
   // The refresh token goes along so the server can end it too.
   signOut: () => request("POST", "/api/v1/auth/logout", { credentials: true, body: { refresh_token: refreshToken } }),
   refreshTokens: refreshOnServer,
   reauthenticate: async (input) =>
     (await request<{ reauth_token: string }>("POST", "/api/v1/auth/reauth", {
-      body: "password" in input ? { password: input.password } : "clerkToken" in input ? { clerk_token: input.clerkToken } : { id_token: input.googleIdToken },
+      body: "password" in input ? { password: input.password } : { clerk_token: input.clerkToken },
     })).reauth_token,
 
   requestPasswordReset: (email) => request("POST", "/api/v1/auth/password-reset", { credentials: true, body: { email: email.trim() } }),

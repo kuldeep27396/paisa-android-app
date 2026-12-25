@@ -27,9 +27,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 60
     reauth_token_minutes: int = 5
     invite_days: int = 7
-    # Comma-separated. The Google sign-in client IDs whose ID tokens this server accepts.
-    google_client_ids: str = ""
-    # Clerk (optional second sign-in provider). Empty JWKS URL keeps it switched off.
+    # Clerk (optional sign-in provider: email code, Google, or Clerk password). Empty JWKS URL keeps it switched off.
     clerk_jwks_url: str = ""
     clerk_secret_key: str = ""
     # Comma-separated origins allowed to call from a browser (the website).
@@ -61,10 +59,6 @@ class Settings(BaseSettings):
     # Cards a person may offer to the shared list in a day.
     card_suggestions_per_day: int = 20
     sync_page_size: int = 200
-
-    @property
-    def google_audiences(self) -> list[str]:
-        return [item.strip() for item in self.google_client_ids.split(",") if item.strip()]
 
     @property
     def origins(self) -> list[str]:

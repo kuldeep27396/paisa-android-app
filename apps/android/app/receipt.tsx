@@ -6,8 +6,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DemoNote, LoadError, OfflineBanner, Skeleton } from "@/components/paisa/remote";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
+import { modelGenerate, useModelStatus } from "@/lib/device/model";
+import { ocrAvailable, recognizeText } from "@/lib/device/ocr";
 import { addReceipt, receiptsAvailable, receiptUri } from "@/lib/device/receipts";
 import { readable } from "@/lib/layout";
+import { refineReceiptOcr } from "@/lib/paisa/ocr/aiReceipt";
+import { parseReceiptOcrText } from "@/lib/paisa/ocr/parse";
+import type { AiDraft } from "@/lib/paisa/social";
+import { getDb } from "@/lib/paisa/store";
 import { reviewDraft } from "@/lib/reviewDraft";
 import { api, messageOf, USE_MOCK_API } from "@/services/api";
 
@@ -19,16 +25,18 @@ export default function ReceiptExpense() {
   const [failure, setFailure] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // null while asking the server, so nobody is asked for a photo before the answer is known.
-  const [readingOn, setReadingOn] = useState<boolean | null>(null);
+  const [serverReadingOn, setServerReadingOn] = useState<boolean | null>(null);
+  const modelStatus = useModelStatus();
   const last = useRef<string | null>(null);
   const target = groupId ?? null;
+  const readingOn = ocrAvailable ? true : serverReadingOn;
 
   useEffect(() => {
     if (USE_MOCK_API) {
-      setReadingOn(false);
+      setServerReadingOn(false);
       return;
     }
-    api.aiCapabilities().then((caps) => setReadingOn(caps.receiptReading)).catch(() => setReadingOn(false));
+    api.aiCapabilities().then((caps) => setServerReadingOn(caps.receiptReading)).catch(() => setServerReadingOn(false));
   }, []);
 
   const read = async (name: string | null) => {
@@ -36,7 +44,40 @@ export default function ReceiptExpense() {
     setFailure(null);
     setReading(true);
     try {
-      reviewDraft(await api.parseReceipt({ imageUri: name ? receiptUri(name) : null, groupId: target }), name);
+      const uri = name ? receiptUri(name) : null;
+      if (uri && ocrAvailable) {
+        const text = await recognizeText(uri);
+        if (text) {
+          const categories = getDb().categories.filter((c) => !c.deletedAt).map((c) => c.name);
+          const rules = parseReceiptOcrText(text);
+          const generate = modelGenerate(modelStatus);
+          const parsed = generate ? await refineReceiptOcr(generate, text, rules, categories) : rules;
+          if (parsed.amountPaise !== null || serverReadingOn !== true) {
+            const draft: AiDraft = {
+              source: "receipt",
+              title: parsed.title,
+              amountPaise: parsed.amountPaise,
+              currency: getDb().settings.currencyCode,
+              payer: null,
+              splitMethod: "equal",
+              participants: [],
+              groupId: target,
+              date: parsed.date,
+              category: parsed.categoryHint,
+              lineItems: [],
+              sample: false,
+            };
+            reviewDraft(draft, name);
+            return;
+          }
+        }
+        if (!serverReadingOn) {
+          setFailure("Could not read text from that bill. Try a clearer photo, or type it in.");
+          setReading(false);
+          return;
+        }
+      }
+      reviewDraft(await api.parseReceipt({ imageUri: uri, groupId: target }), name);
     } catch (e) {
       setFailure(messageOf(e));
       setReading(false);
@@ -102,11 +143,13 @@ export default function ReceiptExpense() {
       )}
       <View className="gap-stack px-margin">
         <Text className="text-[13px] leading-[18px] text-muted-foreground">
-          {readingOn
-            ? "The photo is sent to Paisa's server only to be read, and the server discards it as soon as it has been. A copy stays on this phone with the expense if you save it."
-            : "While reading is off, no photo is sent anywhere."}
+          {ocrAvailable
+            ? "The photo is read on this phone and never uploaded. A copy stays on this phone with the expense if you save it."
+            : readingOn
+              ? "The photo is sent to Paisa's server only to be read, and the server discards it as soon as it has been. A copy stays on this phone with the expense if you save it."
+              : "While reading is off, no photo is sent anywhere."}
         </Text>
-        <DemoNote>Demo mode: no server is connected yet, so a photo is not read and the draft is a stand-in.</DemoNote>
+        {!ocrAvailable ? <DemoNote>Demo mode: no server is connected yet, so a photo is not read and the draft is a stand-in.</DemoNote> : null}
       </View>
     </ScrollView>
   );

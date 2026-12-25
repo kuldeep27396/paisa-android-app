@@ -19,27 +19,6 @@ from ..shapes import user_out
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 log = logging.getLogger("paisa.auth")
 
-# Returns Google's claims for an ID token ({"sub", "email", "name"}), or raises ValueError. Tests swap in their own.
-GoogleVerifier = Callable[[str], dict]
-
-
-def _verify_with_google(token: str) -> dict:
-    from google.auth.transport import requests as google_requests
-    from google.oauth2 import id_token
-
-    audiences = get_settings().google_audiences
-    if not audiences:
-        raise ValueError("Google sign-in is not set up on this server.")
-    claims = id_token.verify_oauth2_token(token, google_requests.Request(), audience=audiences)
-    if not claims.get("sub"):
-        raise ValueError("No account in the token.")
-    return claims
-
-
-def get_google_verifier() -> GoogleVerifier:
-    return _verify_with_google
-
-
 # Returns a Clerk session token's claims ({"sub", ...}), or raises ValueError. Tests swap in their own.
 ClerkVerifier = Callable[[str], dict]
 # Returns {"email", "name", "email_verified"} for a Clerk user id, or raises. Tests swap in their own.
@@ -118,11 +97,6 @@ class VerifyConfirm(BaseModel):
     token: str = Field(min_length=10, max_length=200)
 
 
-class GoogleIn(BaseModel):
-    id_token: str
-    terms_accepted: bool = False
-
-
 class ClerkIn(BaseModel):
     token: str
     terms_accepted: bool = False
@@ -138,7 +112,6 @@ class LogoutIn(BaseModel):
 
 class ReauthIn(BaseModel):
     password: str | None = None
-    id_token: str | None = None
     clerk_token: str | None = None
 
 
@@ -263,34 +236,6 @@ def confirm_email_verification(body: VerifyConfirm, db: Session = Depends(get_db
     return Response(status_code=204)
 
 
-@router.post("/google")
-def google(body: GoogleIn, db: Session = Depends(get_db), verify: GoogleVerifier = Depends(get_google_verifier)):
-    try:
-        claims = verify(body.id_token)
-    except Exception as error:
-        raise HTTPException(401, "Google sign-in did not work. Try again.") from error
-    sub, email = str(claims["sub"]), (claims.get("email") or "").strip().lower() or None
-    verified = bool(email) and bool(claims.get("email_verified", True))
-    user = db.query(User).filter(User.google_sub == sub).first()
-    if user is None:
-        if email and claims.get("email_verified", True):
-            # the same person who first signed up with a password: both ways in now lead to one account
-            user = db.query(User).filter(User.email == email).first()
-            if user is not None:
-                user.google_sub = sub
-                user.email_verified = True
-        if user is None:
-            accepted = datetime.now(timezone.utc) if body.terms_accepted else None
-            user = User(email=email, google_sub=sub, display_name=(claims.get("name") or (email or "Friend").split("@")[0])[:120], provider="google", email_verified=verified, terms_accepted_at=accepted)
-            db.add(user)
-            db.flush()
-    elif verified and not user.email_verified:
-        user.email_verified = True
-    if body.terms_accepted and user.terms_accepted_at is None:
-        user.terms_accepted_at = datetime.now(timezone.utc)
-    return session_out(db, user)
-
-
 @router.post("/clerk")
 def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVerifier = Depends(get_clerk_verifier), lookup: ClerkUserLookup = Depends(get_clerk_user_lookup)):
     """Exchanges a Clerk session token for a Paisa session. Clerk proved who this is; the account is found or made here."""
@@ -321,6 +266,8 @@ def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVer
             user = User(email=email, clerk_id=sub, display_name=(profile.get("name") or "Friend")[:120], provider="clerk", email_verified=verified, terms_accepted_at=accepted)
             db.add(user)
             db.flush()
+    elif not user.email_verified and claims.get("email_verified"):
+        user.email_verified = True
     if body.terms_accepted and user.terms_accepted_at is None:
         user.terms_accepted_at = datetime.now(timezone.utc)
     return session_out(db, user)
@@ -345,25 +292,18 @@ def logout(body: LogoutIn, db: Session = Depends(get_db)):
 
 
 @router.post("/reauth")
-def reauth(body: ReauthIn, user: User = Depends(current_user), verify: GoogleVerifier = Depends(get_google_verifier), clerk_verify: ClerkVerifier = Depends(get_clerk_verifier)):
+def reauth(body: ReauthIn, user: User = Depends(current_user), clerk_verify: ClerkVerifier = Depends(get_clerk_verifier)):
     # A refusal here is 400, never 401: the app reads 401 as "the access token ran out".
     if body.password is not None:
         if not password_matches(user.password_hash, body.password):
             raise HTTPException(400, "That password is not right.")
-    elif body.id_token is not None:
-        try:
-            claims = verify(body.id_token)
-        except Exception as error:
-            raise HTTPException(400, "Google could not confirm it is you. Try again.") from error
-        if not user.google_sub or str(claims.get("sub")) != user.google_sub:
-            raise HTTPException(400, "That is a different Google account.")
     elif body.clerk_token is not None:
         try:
             claims = clerk_verify(body.clerk_token)
         except Exception as error:
-            raise HTTPException(400, "Clerk could not confirm it is you. Try again.") from error
+            raise HTTPException(400, "Could not confirm it is you. Try again.") from error
         if not user.clerk_id or str(claims.get("sub")) != user.clerk_id:
-            raise HTTPException(400, "That is a different Clerk account.")
+            raise HTTPException(400, "That is a different account.")
     else:
         raise HTTPException(400, "Enter your password to continue.")
     return {"reauth_token": reauth_token(user.id)}

@@ -18,6 +18,7 @@ import * as svc from "@/lib/paisa/services";
 import { act, actWith, useDb, useSampleMode } from "@/lib/paisa/store";
 import { parseIsoDate, todayIso } from "@/lib/paisa/utils/date";
 import type { VoiceContext } from "@/lib/paisa/voice/context";
+import { aiParseExpense } from "@/lib/paisa/voice/aiParser";
 import { readSpoken, spokenIsComplete, spokenToInput } from "@/lib/paisa/voice/spoken";
 import { useSpeechRecognitionEvent } from "@/lib/speech";
 import { useThemeColors } from "@/lib/theme";
@@ -71,27 +72,49 @@ export default function VoiceExpense() {
     if (demoTimer.current) clearInterval(demoTimer.current);
   }, []);
 
+  // Rules run synchronously and always win on amounts, people and group.
   const spoken = text.trim() ? readSpoken(db, text, today, groupId ?? null) : null;
   const group = svc.activeGroups(db).find((g) => g.id === spoken?.groupId);
   const members = spoken?.groupId ? svc.groupMembers(db, spoken.groupId) : [];
 
-  // If the AI model is on this phone it may fill in what the rules left empty (never the amount, never the people),
-  // once the person has stopped speaking, and only for the sentence it was asked about.
-  const generate = modelGenerate(useModelStatus());
-  const canRefine = generate !== null && !listening && spoken?.draft.amountPaise != null && hasGaps(spoken.draft);
+  // Once speaking stops, the optional on-device model may fill gaps (when rules found an amount)
+  // or parse the sentence as a fallback (only when rules could not find an amount at all).
+  // Either way, nothing is saved until the person slides to confirm.
+  const modelStatus = useModelStatus();
+  const generate = modelGenerate(modelStatus);
+  const modelReady = generate !== null;
+  const needsAiFallback = spoken !== null && spoken.draft.amountPaise === null;
+  const needsAiRefine = spoken !== null && spoken.draft.amountPaise !== null && hasGaps(spoken.draft);
+  const canRefine = modelReady && !listening && (needsAiFallback || needsAiRefine);
   const [refined, setRefined] = useState<{ text: string; draft: ExpenseDraft } | null>(null);
   useEffect(() => {
     if (!canRefine || !generate || !spoken) return;
     let current = true;
     const ctx: VoiceContext = { today, meId: db.settings.meId ?? "", groupId: spoken.groupId, accounts: svc.accounts(db), categories: svc.categories(db), members };
-    refineDraft(generate, spoken.draft, ctx).then((merged) => {
+    const work = needsAiFallback
+      ? aiParseExpense(generate, text, ctx).then((ai) => {
+          if (!ai) return spoken.draft;
+          const placeholder = !spoken.draft.description || spoken.draft.description === "Expense";
+          return {
+            ...spoken.draft,
+            amountPaise: ai.amountPaise,
+            description: placeholder ? ai.description ?? spoken.draft.description : spoken.draft.description,
+            accountId: spoken.draft.accountId ?? ai.accountId,
+            categoryId: spoken.draft.categoryId ?? ai.categoryId,
+            payerPersonId: spoken.draft.payerPersonId ?? ai.payerPersonId,
+            date: spoken.draft.date ?? ai.date,
+          };
+        })
+      : refineDraft(generate, spoken.draft, ctx);
+    work.then((merged) => {
       if (current) setRefined({ text, draft: merged });
     });
     return () => {
       current = false;
     };
-    // Re-run only when the sentence changes; the draft and its context are derived from it.
-  }, [text, canRefine]);
+    // Re-run only when the sentence or readiness changes; the draft and its context are derived from it.
+    // modelReady avoids re-firing on the fresh closure returned by modelGenerate each render.
+  }, [text, canRefine, modelReady, needsAiFallback]);
   const heard = spoken ? { ...spoken, draft: refined && refined.text === text ? { ...refined.draft, rawText: spoken.draft.rawText } : spoken.draft } : null;
   const draft = heard?.draft ?? null;
 

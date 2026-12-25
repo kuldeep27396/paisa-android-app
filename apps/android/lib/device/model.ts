@@ -41,6 +41,19 @@ export function initModel(): void {
   }
 }
 
+/** Starts a background download when the model is missing and nothing is already downloading.
+ * Respects opt-out (`disabled`) and never blocks the UI or flashes a Wi-Fi error on launch. */
+export async function autoDownloadModel(options: { wifiOnly: boolean; disabled?: boolean }): Promise<void> {
+  if (!engineAvailable || options.disabled) return;
+  initModel();
+  if (status.state !== "not-downloaded") return;
+  if (options.wifiOnly) {
+    const network = Network ? await Network.getNetworkStateAsync().catch(() => null) : null;
+    if (!network || network.type !== Network?.NetworkStateType.WIFI) return;
+  }
+  await downloadModel({ wifiOnly: options.wifiOnly });
+}
+
 export function useModelStatus(): ModelStatus {
   return useSyncExternalStore(
     (listener) => {
@@ -143,7 +156,7 @@ AppState.addEventListener("change", (next) => {
 
 async function run(options: GenerateOptions): Promise<string> {
   if (!Llama) throw new Error("No engine");
-  context ??= await Llama.initLlama({ model: modelFile().uri, n_ctx: 2048, n_threads: 4, n_gpu_layers: 0, use_mmap: true });
+  context ??= await Llama.initLlama({ model: modelFile().uri, n_ctx: 1024, n_threads: 4, n_gpu_layers: 0, use_mmap: true });
   const result = await context.completion({
     messages: [
       { role: "system", content: options.system },

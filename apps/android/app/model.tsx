@@ -27,7 +27,10 @@ export default function Model() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const wifiOnly = db.settings.wifiOnly;
   const size = megabytes(AI_MODEL.sizeBytes);
-  const start = () => downloadModel({ wifiOnly });
+  const start = () => {
+    act((d) => svc.updateSettings(d, { aiModelDisabled: false }));
+    void downloadModel({ wifiOnly });
+  };
 
   return (
     <ScrollView className="bg-background" contentContainerStyle={{ ...readable, paddingHorizontal: 20, paddingTop: 12, paddingBottom: insets.bottom + 32, gap: 32 }}>
@@ -36,7 +39,7 @@ export default function Model() {
           {status.state === "ready" ? "The AI model is on this phone" : "A small AI model for your phone"}
         </Text>
         <Text className="text-[17px] leading-[24px] text-muted-foreground">
-          {AI_MODEL.name}, {size}. It is good at short guesses and one or two sentences. It only sees what you typed or said and figures the app has already worked out.
+          A local model, {size}. It is good at short guesses and one or two sentences. It only sees what you typed or said and figures the app has already worked out.
         </Text>
       </View>
 
@@ -89,7 +92,8 @@ export default function Model() {
         message={`This frees ${size}. Paisa goes back to its built-in rules and plain sentences. You can download the model again later.`}
         confirmLabel="Delete model"
         onConfirm={() => {
-          deleteModel();
+          act((d) => svc.updateSettings(d, { aiModelDisabled: true }));
+          void deleteModel();
         }}
       />
     </ScrollView>

@@ -141,13 +141,12 @@ export interface ProfilePatch {
   upiVpa?: string | null;
 }
 
-export type Reauth = { password: string } | { googleIdToken: string } | { clerkToken: string };
+export type Reauth = { password: string } | { clerkToken: string };
 
 /** Everything the app asks of the server. The real client and the stand-in both implement it. */
 export interface Api {
   signUpWithEmail(input: { email: string; password: string; displayName: string; termsAccepted?: boolean }): Promise<Session>;
   signInWithEmail(input: { email: string; password: string }): Promise<Session>;
-  signInWithGoogle(input: { idToken: string; termsAccepted?: boolean }): Promise<Session>;
   /** Exchanges a Clerk session token for a Paisa session. Clerk proved who this is (password, Google, or email code). */
   signInWithClerk(input: { token: string; termsAccepted?: boolean }): Promise<Session>;
   signOut(): Promise<void>;

@@ -8,6 +8,7 @@ import type * as SecureStoreModule from "expo-secure-store";
 import type * as AudioModule from "expo-audio";
 import type * as ClipboardModule from "expo-clipboard";
 import type * as SharingModule from "expo-sharing";
+import type * as TextExtractorModule from "expo-text-extractor";
 import type * as LlamaModule from "llama.rn";
 import { Platform, TurboModuleRegistry } from "react-native";
 
@@ -28,3 +29,4 @@ export const hasNotifications: boolean = !web && !!requireOptionalNativeModule("
 /** Records a voice clip to send to the server. Missing in Quick view and in a build of the app from before it was added. */
 export const Audio: typeof AudioModule | null = !web && requireOptionalNativeModule("ExpoAudio") ? require("expo-audio") : null;
 export const Clipboard: typeof ClipboardModule | null = !web && requireOptionalNativeModule("ExpoClipboard") ? require("expo-clipboard") : null;
+export const TextExtractor: typeof TextExtractorModule | null = !web && requireOptionalNativeModule("ExpoTextExtractor") ? require("expo-text-extractor") : null;

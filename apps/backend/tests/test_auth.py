@@ -1,5 +1,4 @@
 from app.main import app
-from app.routers.auth import get_google_verifier
 
 from .conftest import Phone
 
@@ -58,26 +57,6 @@ def test_wrong_password_on_reauth_is_400_not_401(client, asha):
     assert wrong.status_code == 400 and isinstance(wrong.json()["detail"], str)
     right = asha.post("/api/v1/auth/reauth", {"password": "correct horse"})
     assert right.status_code == 200 and right.json()["reauth_token"]
-
-
-def test_google_sign_in_creates_one_account_and_finds_it_again(client):
-    app.dependency_overrides[get_google_verifier] = lambda: lambda token: {"sub": "google-123", "email": "dev@example.com", "name": "Dev", "email_verified": True}
-    first = client.post("/api/v1/auth/google", json={"id_token": "x"}).json()
-    second = client.post("/api/v1/auth/google", json={"id_token": "x"}).json()
-    assert first["user"]["provider"] == "google"
-    assert first["user"]["id"] == second["user"]["id"]
-
-
-def test_google_sign_in_refuses_a_token_google_does_not_confirm(client):
-    def refuse(token):
-        raise ValueError("bad token")
-
-    app.dependency_overrides[get_google_verifier] = lambda: refuse
-    assert client.post("/api/v1/auth/google", json={"id_token": "x"}).status_code == 401
-
-
-def test_google_sign_in_is_off_until_a_client_id_is_set(client):
-    assert client.post("/api/v1/auth/google", json={"id_token": "x"}).status_code == 401
 
 
 def test_two_phones_are_two_accounts(client):

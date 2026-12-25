@@ -17,6 +17,8 @@ export interface AppSettings {
   appLock: boolean;
   /** Download the AI model on Wi-Fi only. */
   wifiOnly: boolean;
+  /** Set when the person deletes the on-device AI model so it is not downloaded again automatically. */
+  aiModelDisabled?: boolean;
   /** When a backup file was last saved from this phone. */
   lastBackupAt: string | null;
   /** The backup reminder stays quiet until this date. */
