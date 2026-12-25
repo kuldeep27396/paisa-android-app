@@ -18,6 +18,7 @@ import { success } from "@/lib/haptics";
 import type { Debt } from "@/lib/paisa/domain/types";
 import { settleFriend, undoSettlements } from "@/lib/paisa/extras";
 import * as svc from "@/lib/paisa/services";
+import { canReadImages, decideImageRead } from "@/lib/paisa/ocr/availability";
 import { parseUpiOcrText } from "@/lib/paisa/ocr/parse";
 import { payerSaysPaid, receiverConfirms, setUtr, startPending } from "@/lib/paisa/social";
 import { act, actWith, useDb } from "@/lib/paisa/store";
@@ -59,10 +60,17 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
   const [pendingIds, setPendingIds] = useState<string[] | null>(null);
   const [proof, setProof] = useState<string | null>(null);
   const [readingProof, setReadingProof] = useState(false);
-  // Asked once, so nobody is asked for a screenshot before it is known whether screenshots are read at all.
-  const [screenshotReading, setScreenshotReading] = useState(false);
+  const [pendingProofName, setPendingProofName] = useState<string | null>(null);
+  // Asked once, so nobody is asked for a server upload before it is known whether server reading is enabled.
+  const [screenshotReading, setScreenshotReading] = useState<boolean | null>(null);
+  const canReadScreenshot = canReadImages(ocrAvailable, screenshotReading);
   useEffect(() => {
     api.aiCapabilities().then((caps) => setScreenshotReading(caps.screenshotReading)).catch(() => setScreenshotReading(false));
+  }, []);
+  const pendingProofRef = useRef<string | null>(null);
+  pendingProofRef.current = pendingProofName;
+  useEffect(() => () => {
+    if (pendingProofRef.current) removeReceiptFile(pendingProofRef.current);
   }, []);
   // Start over whenever the sheet is opened for a different debt.
   if (debtKey !== shownKey) {
@@ -74,6 +82,8 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     setNote(null);
     setPendingIds(null);
     setProof(null);
+    if (pendingProofRef.current) removeReceiptFile(pendingProofRef.current);
+    setPendingProofName(null);
   }
 
   const me = svc.me(db);
@@ -155,9 +165,18 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     onClose();
   };
 
-  /** A screenshot of the payment is read for its 12-digit UPI reference, which is kept with the payment. */
+  const clearPendingProof = () => {
+    if (pendingProofRef.current) {
+      removeReceiptFile(pendingProofRef.current);
+      pendingProofRef.current = null;
+    }
+    setPendingProofName(null);
+  };
+
+  /** A screenshot of the payment is read locally first; server upload happens only after explicit per-image approval. */
   const addProof = async () => {
     setProof(null);
+    clearPendingProof();
     const picked = await addReceipt("library");
     if (!("name" in picked)) return;
     const uri = receiptUri(picked.name);
@@ -166,10 +185,16 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
       return;
     }
     setReadingProof(true);
+    let keepTemp = false;
     try {
       const localText = ocrAvailable ? await recognizeText(uri) : null;
       const localReading = localText ? parseUpiOcrText(localText) : null;
-      if (localReading?.utr) {
+      const decision = decideImageRead({
+        localFoundValue: Boolean(localReading?.utr),
+        serverCapability: screenshotReading,
+        consentForThisImage: false,
+      });
+      if (decision === "use-local" && localReading?.utr) {
         const utr = localReading.utr;
         act((current) => setUtr(current, pendingIds ?? [], utr));
         setProof(localReading.amountPaise !== null && localReading.amountPaise !== debt.amountPaise
@@ -177,13 +202,42 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
           : `UPI reference ${utr} saved with this payment.`);
         return;
       }
-      if (localText) {
-        const serverOn = await api.aiCapabilities().then((caps) => caps.screenshotReading).catch(() => false);
-        if (!serverOn) {
-          setProof("No UPI reference number could be read from that screenshot.");
-          return;
-        }
+      if (decision === "ask-upload") {
+        keepTemp = true;
+        pendingProofRef.current = picked.name;
+        setPendingProofName(picked.name);
+        setProof("No UPI reference could be read on this phone. Send this photo to Paisa's server to read it? The server discards it right after.");
+        return;
       }
+      setProof("No UPI reference number could be read from that screenshot.");
+    } catch (e) {
+      setProof(messageOf(e));
+    } finally {
+      if (!keepTemp) removeReceiptFile(picked.name);
+      setReadingProof(false);
+    }
+  };
+
+  const uploadApprovedProof = async () => {
+    const name = pendingProofRef.current;
+    if (!name) return;
+    const decision = decideImageRead({
+      localFoundValue: false,
+      serverCapability: screenshotReading,
+      consentForThisImage: true,
+    });
+    if (decision !== "upload") {
+      clearPendingProof();
+      return;
+    }
+    const uri = receiptUri(name);
+    if (!uri) {
+      clearPendingProof();
+      return;
+    }
+    setReadingProof(true);
+    setProof(null);
+    try {
       const reading = await api.parseUpiScreenshot({ imageUri: uri });
       if (!reading.read) setProof("Demo mode: no server is connected yet, so the screenshot was not read.");
       else if (!reading.utr) setProof("No UPI reference number could be read from that screenshot.");
@@ -197,7 +251,7 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
     } catch (e) {
       setProof(messageOf(e));
     } finally {
-      removeReceiptFile(picked.name);
+      clearPendingProof();
       setReadingProof(false);
     }
   };
@@ -305,13 +359,23 @@ export function UpiSheet({ debt, groupId, groupName, allGroups, onClose, onRecor
         <Button variant="tinted" className="min-h-[52px]" onPress={paying ? didNotPay : onClose}>
           {paying ? "No, it didn't go through" : "Not yet"}
         </Button>
-        {paying && screenshotReading ? (
+        {paying && canReadScreenshot ? (
           <Button variant="ghost" onPress={addProof} disabled={readingProof || !receiptsAvailable} className={readingProof || !receiptsAvailable ? "opacity-40" : undefined}>
             {readingProof ? "Reading the screenshot…" : "Add payment screenshot"}
           </Button>
         ) : null}
+        {paying && pendingProofName && screenshotReading === true ? (
+          <View className="gap-stack">
+            <Button variant="tinted" className="min-h-[44px]" disabled={readingProof} onPress={() => void uploadApprovedProof()}>
+              Send this photo to Paisa for reading
+            </Button>
+            <Button variant="ghost" className="min-h-[44px]" disabled={readingProof} onPress={() => { clearPendingProof(); setProof(null); }}>
+              Cancel
+            </Button>
+          </View>
+        ) : null}
         {paying && !receiptsAvailable ? <Text className={quiet}>Adding a screenshot works in the installed app.</Text> : null}
-        {paying && receiptsAvailable && !screenshotReading ? <Text className={quiet}>Reading payment screenshots is not switched on yet. You can still mark it paid below.</Text> : null}
+        {paying && receiptsAvailable && !canReadScreenshot ? <Text className={quiet}>Reading payment screenshots is not switched on yet. You can still mark it paid below.</Text> : null}
         {proof ? <Text className={quiet}>{proof}</Text> : null}
         {paying ? (
           <Button variant="ghost" onPress={openApp}>
