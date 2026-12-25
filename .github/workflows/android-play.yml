@@ -27,6 +27,8 @@ jobs:
       EXPO_NO_TELEMETRY: "1"
       VERSION_CODE: ${{ inputs.version_code }}
       VERSION_NAME: ${{ inputs.version_name }}
+      # Optional Clerk sign-in; empty keeps it switched off. Set as a repository variable.
+      EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
     defaults:
       run:
         working-directory: apps/android

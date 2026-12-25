@@ -25,6 +25,8 @@ jobs:
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
+      # Optional Clerk sign-in; empty keeps it switched off. Set as a repository variable.
+      EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
     defaults:
       run:
         working-directory: apps/android

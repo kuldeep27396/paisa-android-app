@@ -8,6 +8,8 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 
 **Changed in v5 (25 Dec 2026)**: `terms_accepted_at` on the user, `POST /users/me/accept-terms`, and a `403` from sync, friend requests and invites until the terms are accepted; `POST /friends/block` and `/friends/unblock` for accepted friends; `POST /users/me/reports`; `GET /ai/capabilities`; the owner-only deletion/report queues under `/api/v1/admin` (not used by the app); and `429` ceilings on sign-up, lookup, friend requests, invites, reports and website deletion requests. All additive: older clients keep working, except that syncing waits for terms acceptance.
 
+**Changed in v6 (25 Dec 2026)**: Clerk as a second sign-in provider. `POST /auth/clerk` exchanges a Clerk session token for a Paisa session (**v6** rows below), `user` gains `clerk_id`, and `/auth/reauth` accepts `clerk_token`. Dormant until `CLERK_JWKS_URL` is set on the server and `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in the app build.
+
 ## Switching the app from demo mode to your server
 - Phone app and website: the server's address is `SERVER_ADDRESS` in `apps/android/services/config.ts` and in `src/lib/site.ts` (https, no trailing slash; today `https://paisa-server.vercel.app`). `EXPO_PUBLIC_API_BASE_URL` and `VITE_API_BASE_URL` win over it.
 - Phone app, from the environment: `EXPO_PUBLIC_API_BASE_URL` is the same address. `EXPO_PUBLIC_USE_MOCK_API=true` forces demo mode back on.
@@ -29,6 +31,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 | `POST /api/v1/auth/signup` | `email`, `password`, `display_name`, **v5** `terms_accepted` (true when the person ticked the box) | **v2** `{ access_token, refresh_token, user }` |
 | `POST /api/v1/auth/login` | `email`, `password` | **v2** `{ access_token, refresh_token, user }` |
 | `POST /api/v1/auth/google` | `id_token` (Google's ID token from the phone), **v5** `terms_accepted` | **v2** `{ access_token, refresh_token, user }` |
+| **v6** `POST /api/v1/auth/clerk` | `token` (a Clerk session token from the phone), `terms_accepted` | `{ access_token, refresh_token, user }`. The server verifies the token against Clerk's JWKS (`CLERK_JWKS_URL`), finds or links the account by `clerk_id` / verified email, else creates it (`provider: "clerk"`) |
 | **v2** `POST /api/v1/auth/refresh` | `refresh_token` (no `Authorization` header, no idempotency key) | `{ access_token, refresh_token }` |
 | `POST /api/v1/auth/logout` | **v2** `refresh_token` (so you can end it) | `204` |
 | `POST /api/v1/auth/reauth` | `password` or `id_token` | `{ reauth_token }`, short-lived |
@@ -41,7 +44,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 
 **v4 (24 Dec, night):** the two email-verification rows above. `email_verified` is true once the person opened the link in a confirmation email; Google sign-in confirms its address on the spot. A false value never blocks sign-in.
 
-`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at }` with `provider` `"email"` or `"google"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have.
+`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at, clerk_id }` with `provider` `"email"`, `"google"` or `"clerk"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have. **v6:** `clerk_id` is the Clerk user id or `null`.
 
 ### Silent token refresh (v2)
 - The phone keeps `access_token` and `refresh_token` together in its protected storage.

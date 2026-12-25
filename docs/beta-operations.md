@@ -92,8 +92,39 @@ artifacts. Upload to the internal testing track first; install from Play before 
 A sideloaded debug-key APK cannot be updated in place to a Play build — back up records first
 (Settings → Backup and export) before switching a phone over.
 
+## Clerk sign-in (wired, dormant until keys are set)
+
+Clerk sits beside the built-in email/password and direct Google sign-ins. The app signs in with
+Clerk (email one-time code, Google via Clerk, or a Clerk password), then exchanges the Clerk
+session token at `POST /auth/clerk`; the server verifies it against Clerk's JWKS, links/creates
+the local account, and issues the usual Paisa session. Nothing changes in the app until both
+halves are configured:
+
+1. **Clerk dashboard:** create an application; enable the **Email code** sign-in method (and the
+   Google connector if you want Google through Clerk); copy the **publishable key** (`pk_test_…`
+   for testing). A production instance (`pk_live_…`) needs a custom domain (e.g.
+   `clerk.<yourdomain>` CNAME) in Clerk's settings before live keys are issued.
+2. **App builds:** set the repository variable `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` (Settings →
+   Secrets and variables → Actions → Variables). Both Android workflows pass it into the build;
+   empty/unset keeps Clerk off. It is a publishable key, not a secret.
+3. **Server:** set `CLERK_JWKS_URL` (`https://<frontend-api domain>/.well-known/jwks.json`, shown
+   on Clerk's API keys page) and `CLERK_SECRET_KEY` in the `paisa-server` environment, redeploy.
+   The secret key is used only server-side, once per first sign-in, to read the account's email.
+4. **Test on a real install:** email-code sign-in to a fresh address (creates the account),
+   Google through Clerk, linking to an existing email/password account with the same verified
+   email, a wrong code, and deletion re-authentication ("Confirm with Clerk and delete").
+
+Email codes are sent by Clerk (its dev domain on a dev instance; connect a custom SMTP sender /
+dedicated domain in Clerk for production deliverability). There is no per-code fee — Clerk
+charges by monthly active users beyond its free allowance. Phone/SMS OTP is **not** enabled: it
+would need a Twilio account connected in Clerk, per-message cost, and (for Indian numbers) DLT
+sender approval. Privacy/Data-safety wording for Clerk is already in both privacy policies and
+`play-store/form-answers.md`; Clerk receives the email address of people who choose it.
+
 ## Still switched off, and what turns each on
 
+- **Clerk sign-in:** wired in code, dormant until the publishable key (build variable) and
+  `CLERK_JWKS_URL`/`CLERK_SECRET_KEY` (server) are set — see the Clerk section above.
 - **Google sign-in:** set the Android client ID in the app (`GOOGLE_CLIENT_ID` line in
   `apps/android/lib/paisa/drive/config.ts`, or `EXPO_PUBLIC_GOOGLE_CLIENT_ID` at build time) and
   the same ID(s) in the server's `GOOGLE_CLIENT_IDS`. Needs SHA-1 fingerprints for the dev key
