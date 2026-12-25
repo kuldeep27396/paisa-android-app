@@ -6,9 +6,23 @@ import { PRIVACY_CONTACT } from "@/lib/privacy-policy";
  */
 export const SERVER_ADDRESS = "https://paisa-server.vercel.app";
 
+export const WEBSITE_URL = "https://paisa-pals.vercel.app";
 export const APP_NAME = "Paisa";
 export const DEVELOPER_NAME = "Kuldeep Pal";
 export const CONTACT_EMAIL = PRIVACY_CONTACT;
 export const ANDROID_PACKAGE = "app.pb4a59ab3ebd447d6b6805a593f9fb4e4";
 export const APP_SCHEME = "pb4a59ab3ebd447d6b6805a593f9fb4e4";
 export const PLAY_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`;
+
+/** Flip only after the repository is public with an approved license. */
+export const REPO_PUBLIC = false;
+export const REPO_URL = "https://github.com/kuldeep27396/paisa-android-app";
+
+/** Flip only after a public Google Play listing is verified signed out on Android. */
+export const PLAY_PUBLIC = false;
+export const PLAY_LISTING_URL = "";
+
+export function activePlayListingUrl(): string | null {
+  if (!PLAY_PUBLIC) return null;
+  return PLAY_LISTING_URL.trim() || PLAY_URL;
+}

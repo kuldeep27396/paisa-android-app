@@ -156,3 +156,58 @@
     color: var(--color-foreground);
   }
 }
+
+/* Scoped homepage tokens (OKLCH matching cobalt #1737A1, gold #FFB800, mist #F2F5FC, ledger ink #0A0A0C). */
+.paisa-home {
+  --ph-cobalt: oklch(0.36 0.165 264);
+  --ph-cobalt-deep: oklch(0.28 0.14 264);
+  --ph-cobalt-ring: oklch(0.42 0.16 264);
+  --ph-gold: oklch(0.82 0.17 85);
+  --ph-paper: oklch(1 0 0);
+  --ph-mist: oklch(0.968 0.011 264);
+  --ph-ink: oklch(0.14 0.008 285);
+  --ph-muted: oklch(0.44 0.02 264);
+  --ph-line: oklch(0.9 0.015 264);
+  background-color: var(--ph-paper);
+  color: var(--ph-ink);
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.paisa-home .ph-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.paisa-home .ph-hero {
+  background: radial-gradient(circle at 82% 28%, var(--ph-cobalt-ring) 0%, var(--ph-cobalt) 52%, var(--ph-cobalt-deep) 100%);
+  color: var(--ph-paper);
+}
+
+.paisa-home .ph-receipt {
+  background-color: var(--ph-paper);
+  color: var(--ph-ink);
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 94%,
+    95% 100%, 90% 94%, 85% 100%, 80% 94%, 75% 100%, 70% 94%,
+    65% 100%, 60% 94%, 55% 100%, 50% 94%, 45% 100%, 40% 94%,
+    35% 100%, 30% 94%, 25% 100%, 20% 94%, 15% 100%, 10% 94%,
+    5% 100%, 0% 94%
+  );
+  box-shadow: 0 22px 48px oklch(0.12 0.06 264 / 38%);
+}
+
+.paisa-home .ph-phone {
+  background-color: var(--ph-ink);
+  border: 2px solid oklch(1 0 0 / 16%);
+  box-shadow: 0 28px 60px oklch(0.12 0.06 264 / 45%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paisa-home *,
+  .paisa-home *::before,
+  .paisa-home *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

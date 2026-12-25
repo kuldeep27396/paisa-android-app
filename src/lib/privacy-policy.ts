@@ -61,6 +61,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
     body: [
       "You can tick which credit cards you have, so that Paisa can estimate what they would have given back on the expenses you paid for. Paisa keeps only the names of the cards you ticked, and the name and reward rates of any card you type in yourself. It never asks for or stores a card number, expiry date, CVV or PIN, and it does not connect to your bank or your card.",
       "If you add a card that the shared list does not have, Paisa may send its name, bank and reward rates to the server, so the shared list can grow. Nothing else goes with it, and Paisa never sends a card number, expiry date, CVV or PIN.",
+      "If you use credit card bill review, statement PDFs and passwords stay strictly on your phone and are never uploaded or saved. Confirmed bill summaries (card reference, billing period, due date, total due, minimum due, fees and interest only) stay on your phone by default, are left out of file, Drive and cloud backups, and sync privately to your account only if you turn on private bill-summary sync.",
       "The estimates are worked out on your phone from typical reward rates. They leave out monthly limits and offer conditions, so they are a guide and not financial advice. Paisa is not paid by any bank for the cards it shows or suggests.",
     ],
   },
@@ -95,6 +96,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
     title: "Backups and exports",
     body: [
       "A backup or spreadsheet export leaves your phone only when you create it and choose where to send it. The same is true of a group summary you choose to send to friends. A spreadsheet you bring in is read on your phone. You can protect a backup with a passphrase; without one, anyone who has the file can read it.",
+      "If managed encrypted cloud backup is turned on in a future release and you opt in, Paisa uploads only passphrase-locked backup files (AES-256-GCM) to private cloud storage (keeping the newest three snapshots per account). Paisa never receives your passphrase and cannot unlock those files. Confirmed credit card bill summaries and bill photos are excluded from backups.",
     ],
   },
   {
