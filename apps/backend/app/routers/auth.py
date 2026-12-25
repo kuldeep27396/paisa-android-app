@@ -242,20 +242,20 @@ def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVer
     try:
         claims = verify(body.token)
     except Exception as error:
-        raise HTTPException(401, "Clerk sign-in did not work. Try again.") from error
+        raise HTTPException(401, "Sign-in did not work. Try again.") from error
     sub = str(claims["sub"])
     user = db.query(User).filter(User.clerk_id == sub).first()
     if user is None:
         try:
             profile = lookup(sub)
         except Exception as error:
-            raise HTTPException(401, "Clerk sign-in did not work. Try again.") from error
+            raise HTTPException(401, "Sign-in did not work. Try again.") from error
         email = (profile.get("email") or "").strip().lower() or None
         verified = bool(email) and bool(profile.get("email_verified"))
         existing = db.query(User).filter(User.email == email).first() if email else None
         if existing is not None:
             if existing.clerk_id is not None or not verified:
-                raise HTTPException(401, "That email already has a Paisa account. Sign in with its email and password, or link Clerk from there.")
+                raise HTTPException(401, "That email already has a Paisa account. Sign in with your email and password instead.")
             # The same person who first signed up another way: both ways in now lead to one account.
             existing.clerk_id = sub
             existing.email_verified = True
@@ -266,8 +266,19 @@ def clerk_sign_in(body: ClerkIn, db: Session = Depends(get_db), verify: ClerkVer
             user = User(email=email, clerk_id=sub, display_name=(profile.get("name") or "Friend")[:120], provider="clerk", email_verified=verified, terms_accepted_at=accepted)
             db.add(user)
             db.flush()
-    elif not user.email_verified and claims.get("email_verified"):
-        user.email_verified = True
+    elif not user.email_verified:
+        # Refresh verification only for unverified returning users; verified users stay on the fast path.
+        if claims.get("email_verified"):
+            user.email_verified = True
+        else:
+            try:
+                profile = lookup(sub)
+                profile_email = (profile.get("email") or "").strip().lower() or None
+                if profile_email and profile_email == (user.email or "").lower() and profile.get("email_verified"):
+                    user.email_verified = True
+            except Exception:
+                # Keep sign-in working if profile refresh fails temporarily.
+                pass
     if body.terms_accepted and user.terms_accepted_at is None:
         user.terms_accepted_at = datetime.now(timezone.utc)
     return session_out(db, user)

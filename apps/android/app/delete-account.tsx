@@ -1,9 +1,10 @@
 import { router } from "expo-router";
+import * as Linking from "expo-linking";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ReauthButton } from "@/components/paisa/AuthMethods";
+import { EmailCodeSignIn, ProviderGoogleButton, ReauthButton } from "@/components/paisa/AuthMethods";
 import { ConfirmSheet, Field, useMoney } from "@/components/paisa/kit";
 import { OfflineBanner } from "@/components/paisa/remote";
 import { Button } from "@/components/ui/Button";
@@ -16,8 +17,9 @@ import { expensesCsv } from "@/lib/paisa/backup/csv";
 import * as svc from "@/lib/paisa/services";
 import { currentBookOwner, deleteOwnerBook, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
-import { endSession, useSession } from "@/lib/session";
+import { endSession, updateSessionUser, useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
+import { clerkConfigured, INVITE_BASE_URL } from "@/services/config";
 
 /** Deleting the account, or with no account, everything on this phone. It warns and explains, and never blocks. */
 export default function DeleteAccount() {
@@ -32,7 +34,10 @@ export default function DeleteAccount() {
   const [exportNote, setExportNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [serverDeletedFor, setServerDeletedFor] = useState<string | null>(null);
+  const [confirmLegacy, setConfirmLegacy] = useState<string | null>(null);
+  const [showRecoverySignIn, setShowRecoverySignIn] = useState(false);
   const withPassword = session?.user.provider === "email";
+  const deleteUrl = `${INVITE_BASE_URL}/delete-account`;
 
   const clearLocalOwner = async (owner: string) => {
     const result = await deleteOwnerBook(owner);
@@ -81,6 +86,26 @@ export default function DeleteAccount() {
       setBusy(false);
     }
   };
+  const linkAndVerifyIdentity = async (token: string) => {
+    if (!session) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const exchanged = await api.signInWithClerk({ token, termsAccepted: Boolean(session.user.termsAcceptedAt) });
+      if (exchanged.user.id !== session.user.id) {
+        setError("That sign-in belongs to a different account. Nothing was deleted.");
+        return;
+      }
+      await updateSessionUser(exchanged.user);
+      setConfirmLegacy(token);
+      setShowRecoverySignIn(false);
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const body = "text-[15px] leading-[22px] text-foreground";
   const heading = "text-[17px] font-semibold leading-[22px] text-foreground";
   return (
@@ -150,15 +175,46 @@ export default function DeleteAccount() {
                     {busy ? "Deleting…" : "Delete account and all data"}
                   </Button>
                 </>
-              ) : session.user.clerkId ? (
+              ) : confirmLegacy ? (
+                <>
+                  <Text className={body}>Identity confirmed. Tap below to permanently delete this account and all saved data.</Text>
+                  <Button className="min-h-[52px] bg-destructive active:bg-destructive/90" disabled={busy} onPress={() => void deleteAccount({ clerkToken: confirmLegacy })}>
+                    {busy ? "Deleting…" : "Confirm and delete"}
+                  </Button>
+                  {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
+                </>
+              ) : session.user.clerkId && clerkConfigured && !showRecoverySignIn ? (
                 <>
                   <Text className={body}>Confirm once more, and your account is deleted straight after.</Text>
-                  <ReauthButton expectedProviderId={session.user.clerkId} disabled={busy} onToken={(token) => void deleteAccount({ clerkToken: token })} onError={setError} />
+                  <ReauthButton
+                    expectedProviderId={session.user.clerkId}
+                    disabled={busy}
+                    onToken={(token) => void deleteAccount({ clerkToken: token })}
+                    onError={setError}
+                    onNeedSignIn={() => setShowRecoverySignIn(true)}
+                  />
+                  {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
+                </>
+              ) : clerkConfigured ? (
+                <>
+                  <Text className={body}>
+                    Confirm your identity with Google or an email code for {session.user.email ?? "this account"}. Nothing is deleted until you confirm afterwards.
+                  </Text>
+                  <ProviderGoogleButton agreed modeUp={false} disabled={busy} onToken={(token) => void linkAndVerifyIdentity(token)} onError={setError} />
+                  <EmailCodeSignIn email={session.user.email ?? ""} agreed modeUp={false} disabled={busy} onToken={(token) => void linkAndVerifyIdentity(token)} onError={setError} />
+                  <Button variant="ghost" className="min-h-[44px]" onPress={() => void Linking.openURL(deleteUrl)}>
+                    Request deletion on the website
+                  </Button>
                   {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
                 </>
               ) : (
                 <>
-                  <Text className={body}>Sign in with your email and password once more, and your account is deleted straight after.</Text>
+                  <Text className={body}>
+                    Confirming this sign-in is not available in this build. You can request deletion on the website instead.
+                  </Text>
+                  <Button variant="tinted" className="min-h-[52px]" onPress={() => void Linking.openURL(deleteUrl)}>
+                    Request deletion on the website
+                  </Button>
                   {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
                 </>
               )}

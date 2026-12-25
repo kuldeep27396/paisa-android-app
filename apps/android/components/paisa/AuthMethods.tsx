@@ -154,6 +154,10 @@ export function EmailCodeSignIn({ agreed, modeUp, disabled, onToken, onError, em
 
   const verify = async () => {
     onError(null);
+    if (flow === "up" && !agreed) {
+      onError("Accept the Terms and Privacy Policy to create an account");
+      return;
+    }
     if (!code.trim()) return onError("Enter the code from your email");
     const activate = flow === "up" ? setSignUpActive : setSignInActive;
     if (!activate || !signIn || !signUp) return onError("Sign-in is still loading. Try again in a moment.");
@@ -287,14 +291,53 @@ export function ProviderGoogleButton({ agreed, modeUp, disabled, onToken, onErro
   return <GoogleButton onPress={() => void press()} busy={busy} disabled={disabled} />;
 }
 
-/** Deletion confirmation: mints a fresh provider token for the server to check. */
-export function ReauthButton({ expectedProviderId, disabled, onToken, onError }: { expectedProviderId?: string | null; disabled?: boolean; onToken: (token: string) => void; onError: (message: string | null) => void }) {
+/** Deletion confirmation: mints a fresh provider token, or shows explicit loading/recovery states. */
+export function ReauthButton({
+  expectedProviderId,
+  disabled,
+  onToken,
+  onError,
+  onNeedSignIn,
+}: {
+  expectedProviderId?: string | null;
+  disabled?: boolean;
+  onToken: (token: string) => void;
+  onError: (message: string | null) => void;
+  onNeedSignIn?: () => void;
+}) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const [busy, setBusy] = useState(false);
-  if (!isLoaded || !isSignedIn || !user) return null;
+  if (!isLoaded) {
+    return <Text className="text-[15px] leading-[20px] text-muted-foreground">Checking your sign-in…</Text>;
+  }
+  if (!isSignedIn || !user) {
+    return (
+      <View className="gap-stack">
+        <Text className="text-[15px] leading-[20px] text-muted-foreground">
+          You need to sign in again on this phone to confirm deleting your account.
+        </Text>
+        {onNeedSignIn ? (
+          <Button variant="tinted" className="min-h-[52px]" disabled={disabled} onPress={onNeedSignIn}>
+            Sign in again to confirm
+          </Button>
+        ) : null}
+      </View>
+    );
+  }
   if (expectedProviderId && user.id !== expectedProviderId) {
-    return <Text className="text-[15px] leading-[20px] text-destructive">The account signed in on this phone is not this account.</Text>;
+    return (
+      <View className="gap-stack">
+        <Text className="text-[15px] leading-[20px] text-destructive">
+          The account signed in on this phone is not this account.
+        </Text>
+        {onNeedSignIn ? (
+          <Button variant="tinted" className="min-h-[52px]" disabled={disabled} onPress={onNeedSignIn}>
+            Sign in again to confirm
+          </Button>
+        ) : null}
+      </View>
+    );
   }
   const press = async () => {
     onError(null);

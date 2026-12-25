@@ -64,3 +64,55 @@ def test_clerk_is_off_until_a_jwks_url_is_set(monkeypatch):
     monkeypatch.setattr("app.routers.auth.get_settings", lambda: SimpleNamespace(clerk_jwks_url=""))
     with pytest.raises(ValueError):
         _verify_with_clerk("anything")
+
+
+def test_later_verification_refreshes_the_same_email(client):
+    profile = {"email": "person@example.com", "email_verified": False}
+    stub_clerk(profile)
+    first = exchange(client).json()["user"]
+    assert not first["email_verified"]
+    profile["email_verified"] = True
+    later = exchange(client).json()["user"]
+    assert later["id"] == first["id"]
+    assert later["email_verified"]
+
+
+def test_verification_refresh_ignores_changed_email_and_lookup_failure(client):
+    profile = {"email": "orig@example.com", "email_verified": False}
+    stub_clerk(profile)
+    first = exchange(client).json()["user"]
+    assert not first["email_verified"]
+
+    # Changed email does not falsely verify the original address.
+    profile["email"] = "other@example.com"
+    profile["email_verified"] = True
+    changed = exchange(client).json()["user"]
+    assert changed["id"] == first["id"]
+    assert not changed["email_verified"]
+
+    # Lookup failure does not break sign-in.
+    def fail_lookup(sub):
+        raise RuntimeError("boom")
+
+    app.dependency_overrides[get_clerk_user_lookup] = lambda: fail_lookup
+    still_ok = exchange(client)
+    assert still_ok.status_code == 200
+    assert not still_ok.json()["user"]["email_verified"]
+
+
+def test_verified_returning_user_skips_profile_lookup(client):
+    calls = 0
+
+    def counting_lookup(sub):
+        nonlocal calls
+        calls += 1
+        return {"email": "fast@example.com", "name": "Fast", "email_verified": True}
+
+    app.dependency_overrides[get_clerk_verifier] = lambda: lambda token: {"sub": "user_fast"}
+    app.dependency_overrides[get_clerk_user_lookup] = lambda: counting_lookup
+    first = exchange(client)
+    assert first.status_code == 200 and first.json()["user"]["email_verified"]
+    assert calls == 1
+    second = exchange(client)
+    assert second.status_code == 200 and second.json()["user"]["email_verified"]
+    assert calls == 1
