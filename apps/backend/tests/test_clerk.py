@@ -66,6 +66,43 @@ def test_clerk_is_off_until_a_jwks_url_is_set(monkeypatch):
         _verify_with_clerk("anything")
 
 
+def test_clerk_azp_allowlist_is_enforced_when_configured(monkeypatch):
+    import app.routers.auth as auth_mod
+
+    class FakeJWKClient:
+        def get_signing_key_from_jwt(self, _token):
+            return SimpleNamespace(key="fake-key")
+
+    claims_box = {"iss": "https://example.clerk.accounts.dev", "sub": "user_1", "azp": "https://paisa-pals.vercel.app"}
+    monkeypatch.setitem(auth_mod._jwks_clients, "https://example.clerk.accounts.dev/.well-known/jwks.json", FakeJWKClient())
+    monkeypatch.setattr(auth_mod.jwt, "decode", lambda *args, **kwargs: dict(claims_box))
+    monkeypatch.setattr(
+        auth_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            clerk_jwks_url="https://example.clerk.accounts.dev/.well-known/jwks.json",
+            clerk_azp_allowlist={"https://paisa-pals.vercel.app"},
+        ),
+    )
+
+    assert _verify_with_clerk("tok")["sub"] == "user_1"
+    claims_box["azp"] = "https://evil.example"
+    with pytest.raises(ValueError, match="unexpected client"):
+        _verify_with_clerk("tok")
+    claims_box.pop("azp")
+    with pytest.raises(ValueError, match="unexpected client"):
+        _verify_with_clerk("tok")
+    monkeypatch.setattr(
+        auth_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            clerk_jwks_url="https://example.clerk.accounts.dev/.well-known/jwks.json",
+            clerk_azp_allowlist=set(),
+        ),
+    )
+    assert _verify_with_clerk("tok")["sub"] == "user_1"
+
+
 def test_later_verification_refreshes_the_same_email(client):
     profile = {"email": "person@example.com", "email_verified": False}
     stub_clerk(profile)

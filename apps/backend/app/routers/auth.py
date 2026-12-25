@@ -40,6 +40,9 @@ def _verify_with_clerk(token: str) -> dict:
     issuer = jwks_url.removesuffix("/.well-known/jwks.json").rstrip("/")
     if claims.get("iss") != issuer or not claims.get("sub"):
         raise ValueError("Not a Clerk session token.")
+    azp_allow = get_settings().clerk_azp_allowlist
+    if azp_allow and claims.get("azp") not in azp_allow:
+        raise ValueError("Token was issued for an unexpected client.")
     return claims
 
 

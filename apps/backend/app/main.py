@@ -49,7 +49,23 @@ def create_app() -> FastAPI:
     # The API pages (/docs) are for development; a public server does not show them.
     public = settings.environment == "production"
     app = FastAPI(title="Paisa API", version="1.0.0", lifespan=lifespan, docs_url=None if public else "/docs", redoc_url=None, openapi_url=None if public else "/openapi.json")
-    app.add_middleware(CORSMiddleware, allow_origins=get_settings().origins, allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().origins,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Reauth-Token", "X-Admin-Token"],
+    )
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        path = request.url.path
+        if path.startswith(("/api/v1/auth/", "/api/v1/admin/")) or path == "/api/v1/users/me/export":
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _not_accepted(_request: Request, error: RequestValidationError):

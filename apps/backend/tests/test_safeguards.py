@@ -109,6 +109,22 @@ def test_deletion_requests_are_rate_limited_per_address(client):
     assert client.post("/api/v1/account-deletion-requests", json={"email": "someone@example.com"}).status_code == 429
 
 
+def test_deletion_requests_global_hourly_cap_and_security_headers(client, asha, monkeypatch):
+    monkeypatch.setattr("app.routers.users.get_settings", lambda: SimpleNamespace(deletion_requests_per_hour=10, deletion_requests_global_per_hour=2))
+    assert client.post("/api/v1/account-deletion-requests", json={"email": "one@example.com"}).status_code == 202
+    assert client.post("/api/v1/account-deletion-requests", json={"email": "two@example.com"}).status_code == 202
+    assert client.post("/api/v1/account-deletion-requests", json={"email": "three@example.com"}).status_code == 429
+
+    health = client.get("/health")
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert health.headers["referrer-policy"] == "no-referrer"
+    assert health.headers["x-frame-options"] == "DENY"
+    export = asha.get("/api/v1/users/me/export")
+    assert export.headers["cache-control"] == "no-store"
+    bad_login = client.post("/api/v1/auth/login", json={"email": "nobody@example.com", "password": "wrong"})
+    assert bad_login.headers["cache-control"] == "no-store"
+
+
 def test_lookup_and_signup_ceilings(client, asha, monkeypatch):
     monkeypatch.setattr("app.routers.users.get_settings", lambda: SimpleNamespace(lookups_per_hour=2))
     assert asha.get("/api/v1/users/lookup", params={"q": "nobody"}).status_code == 404

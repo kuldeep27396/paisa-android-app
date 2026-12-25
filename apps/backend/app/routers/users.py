@@ -201,8 +201,12 @@ def request_deletion(body: DeletionIn, db: Session = Depends(get_db)):
         raise HTTPException(422, "Enter the email address of the account.")
     email = body.email.strip().lower()
     hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+    settings = get_settings()
     recent = db.query(DeletionRequest).filter(DeletionRequest.email == email, DeletionRequest.created_at > hour_ago).count()
-    if recent >= get_settings().deletion_requests_per_hour:
+    if recent >= settings.deletion_requests_per_hour:
         raise HTTPException(429, "Too many requests for this address. Wait a while, or sign in and delete the account in the app.")
+    global_recent = db.query(DeletionRequest).filter(DeletionRequest.created_at > hour_ago).count()
+    if global_recent >= settings.deletion_requests_global_per_hour:
+        raise HTTPException(429, "Too many deletion requests right now. Please try again later.")
     db.add(DeletionRequest(email=email, username=(body.username or "").strip()[:60] or None, reason=(body.reason or "").strip()[:2000] or None))
     return {"received": True}

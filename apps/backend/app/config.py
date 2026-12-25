@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     invites_per_hour: int = 20
     reports_per_day: int = 20
     deletion_requests_per_hour: int = 3
+    deletion_requests_global_per_hour: int = 30
     access_token_minutes: int = 15
     refresh_token_days: int = 60
     reauth_token_minutes: int = 5
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     # Clerk (optional sign-in provider: email code, Google, or Clerk password). Empty JWKS URL keeps it switched off.
     clerk_jwks_url: str = ""
     clerk_secret_key: str = ""
+    # Optional comma-separated list of allowed Clerk `azp` values (checked when non-empty).
+    clerk_authorized_parties: str = ""
     # Comma-separated origins allowed to call from a browser (the website).
     cors_origins: str = "https://paisa-pals.vercel.app"
     # "local" reads bill photos with a model running on your own machine (an Ollama server); "none" turns reading off.
@@ -63,6 +66,10 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @property
+    def clerk_azp_allowlist(self) -> set[str]:
+        return {item.strip() for item in self.clerk_authorized_parties.split(",") if item.strip()}
 
     @model_validator(mode="after")
     def _use_psycopg_v3(self):
