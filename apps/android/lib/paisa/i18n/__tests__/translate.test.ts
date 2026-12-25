@@ -16,6 +16,10 @@ describe("Hindi", () => {
     expect(hi("You owe Priya")).toBe("आपको Priya को देना है");
     expect(hi("Request ₹9,595.33 on UPI")).toBe("UPI पर ₹9,595.33 माँगें");
     expect(hi("Your spending in December")).toBe("दिसंबर में आपका खर्च");
+    expect(hi("Confirm and delete")).toBe("पुष्टि करके हटाएँ");
+    expect(hi("Retry opening")).toBe("फिर से खोलने की कोशिश करें");
+    expect(hi("Send this photo to Paisa for reading")).toBe("पढ़ने के लिए यह फ़ोटो Paisa को भेजें");
+    expect(hi("A local model, 378 MB.")).toBe("एक लोकल मॉडल, 378 MB।");
   });
   it("has no empty translations and every pattern keeps its changing parts", () => {
     expect(Object.values(HI.exact).every((value) => value.trim().length > 0)).toBe(true);

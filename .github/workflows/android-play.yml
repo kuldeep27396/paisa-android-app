@@ -89,15 +89,25 @@ jobs:
       - name: Write the native project from app.json
         run: bunx expo prebuild --platform android --no-install --non-interactive
 
-      - name: Check the target API level is 36 or higher
+      - name: Check the target API level is 36 or higher (pre-check)
         run: |
           python3 - <<'PY'
           import re, pathlib
-          text = pathlib.Path("android/app/build.gradle").read_text()
-          match = re.search(r"targetSdkVersion\s*=?\s*(\d+)", text)
-          level = int(match.group(1)) if match else 0
-          print(f"targetSdkVersion: {level}")
-          assert level >= 36, f"Play needs target API 36 or higher; the project targets {level}"
+          for path, pattern in [
+              (pathlib.Path("android/app/build.gradle"), r"targetSdkVersion\s*=?\s*(\d+)"),
+              (pathlib.Path("android/build.gradle"), r"targetSdkVersion\s*=\s*(?:Integer\.parseInt\(findProperty\([^)]+\)\s*\?:\s*['\"])?(\d+)"),
+              (pathlib.Path("android/gradle.properties"), r"^android\.targetSdkVersion\s*=\s*(\d+)"),
+          ]:
+              if not path.exists():
+                  continue
+              match = re.search(pattern, path.read_text(), re.MULTILINE)
+              if match:
+                  level = int(match.group(1))
+                  print(f"targetSdkVersion from {path}: {level}")
+                  assert level >= 36, f"Play needs target API 36 or higher; the project targets {level}"
+                  break
+          else:
+              print("targetSdkVersion comes from Expo/RN Gradle plugin; authoritative check runs on the built .aab via bundletool.")
           PY
 
       - name: Sign the release with the upload key
@@ -166,6 +176,9 @@ jobs:
           AAB=$(ls android/app/build/outputs/bundle/release/*.aab | head -1)
           echo "Bundle: $AAB"
           java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$AAB"
+          TARGET_SDK=$(java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$AAB" --xpath=/manifest/uses-sdk/@android:targetSdkVersion)
+          echo "Built .aab targetSdkVersion: $TARGET_SDK"
+          test "${TARGET_SDK:-0}" -ge 36 || { echo "::error::Play needs target API 36 or higher; built .aab targets ${TARGET_SDK:-unknown}"; exit 1; }
           KEYSTORE="$RUNNER_TEMP/paisa-upload.jks"
           printf %s "$PLAY_UPLOAD_STORE_PASSWORD" > "$RUNNER_TEMP/store-pass.txt"
           printf %s "$PLAY_UPLOAD_KEY_PASSWORD" > "$RUNNER_TEMP/key-pass.txt"

@@ -43,7 +43,7 @@ The server is in `apps/backend/` in this repository. Where this contract leaves 
 
 **v4 (24 Dec, night):** the two email-verification rows above. `email_verified` is true once the person opened the link in a confirmation email. A false value never blocks sign-in.
 
-`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at, clerk_id }` with `provider` `"email"` or `"clerk"`. **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have. **v6:** `clerk_id` is the Clerk user id or `null`.
+`user` is `{ id, email, display_name, username, upi_vpa, provider, email_verified, terms_accepted_at, clerk_id }` with `provider` `"email"`, `"clerk"`, or legacy `"google"` (for older rows created before direct Google sign-in was removed; clients calling the removed `POST /api/v1/auth/google` must upgrade). **v5:** `terms_accepted_at` is when the person accepted the terms, or `null` until they have. **v6:** `clerk_id` is the Clerk user id or `null`; `CLERK_JWKS_URL` and `CLERK_SECRET_KEY` are required together on the server when enabling `POST /api/v1/auth/clerk`, and `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is passed at app build time.
 
 ### Silent token refresh (v2)
 - The phone keeps `access_token` and `refresh_token` together in its protected storage.

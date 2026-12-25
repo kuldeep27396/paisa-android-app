@@ -21,7 +21,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
   {
     title: "Your account",
     body: [
-      "To create an account you give an email address, a name and a password, or you sign in with Google, in which case Google tells us your name and email address. Your password is never kept in readable form. If you forget your password, we email you a link to choose a new one; that email is delivered through an email service, which sees your email address and nothing else.",
+      "To create an account you give an email address, a name and a password, or you sign in through our sign-in provider (email code or Google), in which case it tells us your name and email address. Your password is never kept in readable form. If you forget your password, we email you a link to choose a new one; that email is delivered through an email service, which sees your email address and nothing else.",
       "You can add an @username and a UPI ID to your profile. Both are optional.",
       "Your sign-in is kept in your phone's protected storage so you stay signed in. Signing out removes it from the phone; your records stay on the phone.",
     ],
@@ -52,8 +52,8 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
   {
     title: "Camera, bill photos and payment screenshots",
     body: [
-      "Paisa uses the camera only when you tap \"Take a photo\", and opens your phone's photo picker when you tap \"Choose a photo\". A bill photo, or a screenshot of a UPI payment, is sent to the server only to be read, and the server discards it as soon as it has been. A bill photo you attach to an expense is also kept in the app's private storage on your phone.",
-      "To read a photo, the server uses an AI model that runs on Paisa's own server. The photo is not sent to any outside AI service, is used for nothing else, and is not kept once it has been read. You can clear anything the server kept from these readings in Settings, under \"Clear photo reading history\". Voice is never sent to the server, so there is no voice history to clear.",
+      "Paisa uses the camera only when you tap \"Take a photo\", and opens your phone's photo picker when you tap \"Choose a photo\". In app builds that include on-device text recognition, Paisa reads bill photos and payment screenshots directly on your phone without uploading them.",
+      "If on-device reading cannot read a photo and server reading is enabled, Paisa asks before uploading that specific photo to the server. Approved photos are sent only to be read by an AI model running on Paisa's own server (never an outside AI service) and are discarded right after. A bill photo you attach to an expense is kept in the app's private storage on your phone. Temporary payment screenshot copies are deleted right after reading or cancellation. You can clear anything the server kept from past readings in Settings, under \"Clear photo reading history\". Voice is never sent to the server, so there is no voice history to clear.",
     ],
   },
   {
@@ -75,8 +75,8 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
   {
     title: "The optional AI model",
     body: [
-      "If you choose to, Paisa downloads one AI model file from huggingface.co. As with any download, that website sees your IP address; nothing about you or your expenses is sent with the request.",
-      "The model runs on your phone. It only sees the sentence you typed or said and figures the app has already worked out. You can delete it at any time.",
+      "On supported app builds, Paisa may download one small local AI model file from huggingface.co in the background over Wi-Fi by default. As with any download, that website sees your IP address; nothing about you or your expenses is sent with the request.",
+      "The model runs on your phone. It only sees the sentence you typed or said (or text read from a bill on your phone) and figures the app has already worked out. You can delete it at any time in Settings; deleting opts out so it is not downloaded again unless you ask for it.",
     ],
   },
   {
@@ -108,7 +108,7 @@ export const PRIVACY_POLICY: readonly { title: string; body: readonly string[] }
   {
     title: "Signing in with Clerk (optional)",
     body: [
-      "Paisa also offers signing in through Clerk, a sign-in service run by Clerk, Inc. If you use it — with an email code, Google, or a Clerk password — your email address and sign-in activity are processed by Clerk solely to prove who you are, and Paisa's server receives your Clerk user ID and email address to link your Paisa account. Clerk sign-in is optional: the built-in email-and-password and direct Google sign-ins remain available, and no Clerk data is collected unless you choose it.",
+      "Paisa also offers signing in through Clerk, a sign-in service run by Clerk, Inc. If you use it — with an email code, Google, or a Clerk password — your email address and sign-in activity are processed by Clerk solely to prove who you are, and Paisa's server receives your Clerk user ID and email address to link your Paisa account. Clerk sign-in is optional: the built-in email-and-password sign-in remains available, and no Clerk data is collected unless you choose it.",
     ],
   },
   {

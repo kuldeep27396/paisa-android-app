@@ -123,17 +123,19 @@ sender approval. Privacy/Data-safety wording for Clerk is already in both privac
 
 ## Still switched off, and what turns each on
 
-- **Clerk sign-in:** wired in code, dormant until the publishable key (build variable) and
-  `CLERK_JWKS_URL`/`CLERK_SECRET_KEY` (server) are set — see the Clerk section above. Direct
-  Google sign-in was removed; Clerk covers Google.
+- **Clerk sign-in:** wired in code and configured on the `development` instance (`EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in GitHub Actions **Variables**, `CLERK_JWKS_URL` and `CLERK_SECRET_KEY` on Vercel `paisa-server`). Both server keys are required together for `POST /auth/clerk`. Production (`pk_live_` / `sk_live_`) still needs a custom domain in Clerk. Direct Google sign-in was removed; Clerk covers Google. Legacy `provider: "google"` accounts can verify via Clerk matching email or use website deletion.
 - **Google Drive backup:** set the Android client ID in the app (`GOOGLE_CLIENT_ID` line in
   `apps/android/lib/paisa/drive/config.ts`, or `EXPO_PUBLIC_GOOGLE_CLIENT_ID` at build time)
   with the `drive.file` scope. Off until the installed-device backup/restore round trip passes
   (see `docs/google-drive-setup.md`).
 - **Bill-photo and screenshot reading:** on-device ML Kit OCR (`expo-text-extractor`) handles
-  receipts and UPI screenshots locally in Android shells that include it (no image upload).
+  receipts and UPI screenshots locally in Android shells that include it (no automatic upload).
   Server-side fallback uses `AI_PROVIDER=local` on a server you control (Ollama), off in
-  production today; no outside AI service without a fresh privacy decision.
+  production today, and always requires explicit per-photo consent before sending; no outside AI
+  service without a fresh privacy decision.
+- **SMTP / email & admin token:** `ADMIN_TOKEN` is set on `paisa-server`. Resend SMTP is set on
+  `paisa-server` with `onboarding@resend.dev` (delivers only to the Resend account owner's email
+  until a custom domain is verified).
 - **App Links:** put the Play app-signing SHA-256 fingerprint into
   `public/.well-known/assetlinks.json` (placeholder today), redeploy the website, then verify
   invite links open the app on a Play-installed build (`docs/android-app-links.md`).
