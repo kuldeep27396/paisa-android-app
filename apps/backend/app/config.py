@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     ai_reads_per_hour: int = 30
     # Cards a person may offer to the shared list in a day.
     card_suggestions_per_day: int = 20
+    # Optional managed encrypted backup (private Vercel Blob). Disabled until owner approves and configures.
+    backup_storage_provider: str = "none"
+    backup_max_bytes: int = 4_000_000
+    backup_keep_count: int = 3
+    blob_read_write_token: str = ""
+    blob_api_base_url: str = "https://blob.vercel-storage.com"
     sync_page_size: int = 200
 
     @property

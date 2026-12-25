@@ -8,7 +8,7 @@ import { uuidv7 } from "@/lib/paisa/sync/uuid7";
 
 import { API_BASE_URL, USE_MOCK_API, inviteUrl } from "./config";
 import { mockApi } from "./mock";
-import { ApiError, type Api, type ApiProblem, type ApiUser, type FriendRequest, type InvitePreview, type LookupUser, type Session } from "./types";
+import { ApiError, type Api, type ApiProblem, type ApiUser, type BackupCapabilities, type BackupSnapshotMeta, type FriendRequest, type InvitePreview, type LookupUser, type Session } from "./types";
 
 export * from "./types";
 export { API_BASE_URL, USE_MOCK_API } from "./config";
@@ -249,6 +249,33 @@ const realApi: Api = {
     const r = await request<{ friend: WireFriend; group_id: string | null; claimed_guest_id: string | null }>("POST", `/api/v1/invites/${encodeURIComponent(token)}/claim`, { body: { guest_id: guestId } });
     return { friend: friend(r.friend), groupId: r.group_id, claimedGuestId: r.claimed_guest_id };
   },
+
+  backupCapabilities: async (): Promise<BackupCapabilities> => {
+    const res = await request<{ enabled?: boolean; supported_format?: string; backup_version?: number; max_bytes?: number; keep_count?: number }>("GET", "/api/v1/backups/capabilities");
+    return {
+      enabled: res.enabled === true,
+      supportedFormat: res.supported_format ?? "locked-backup",
+      backupVersion: res.backup_version ?? 1,
+      maxBytes: res.max_bytes ?? 4_000_000,
+      keepCount: res.keep_count ?? 3,
+    };
+  },
+  listBackups: async (): Promise<BackupSnapshotMeta[]> => {
+    const res = await request<{ snapshots?: { id: string; format_version: number; size_bytes: number; sha256: string; state: string; created_at: string }[] }>("GET", "/api/v1/backups");
+    return (res.snapshots ?? []).map((s) => ({
+      id: s.id, formatVersion: s.format_version, sizeBytes: s.size_bytes, sha256: s.sha256, state: s.state, createdAt: s.created_at,
+    }));
+  },
+  createBackup: async (envelopeJson, idempotencyKey): Promise<BackupSnapshotMeta> => {
+    const s = await request<{ id: string; format_version: number; size_bytes: number; sha256: string; state: string; created_at: string }>("POST", "/api/v1/backups", {
+      body: JSON.parse(envelopeJson),
+      idempotencyKey,
+    });
+    return { id: s.id, formatVersion: s.format_version, sizeBytes: s.size_bytes, sha256: s.sha256, state: s.state, createdAt: s.created_at };
+  },
+  downloadBackup: (snapshotId) => request<string>("GET", `/api/v1/backups/${encodeURIComponent(snapshotId)}`, { text: true }),
+  deleteBackup: (snapshotId) => request("DELETE", `/api/v1/backups/${encodeURIComponent(snapshotId)}`),
+  deleteAllBackups: (confirm) => request("DELETE", `/api/v1/backups?confirm=${confirm ? "true" : "false"}`),
 };
 
 /** The server, or its stand-in while `USE_MOCK_API` is on. */

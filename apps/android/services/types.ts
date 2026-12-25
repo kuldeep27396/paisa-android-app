@@ -143,6 +143,23 @@ export interface ProfilePatch {
 
 export type Reauth = { password: string } | { clerkToken: string };
 
+export interface BackupCapabilities {
+  enabled: boolean;
+  supportedFormat: string;
+  backupVersion: number;
+  maxBytes: number;
+  keepCount: number;
+}
+
+export interface BackupSnapshotMeta {
+  id: string;
+  formatVersion: number;
+  sizeBytes: number;
+  sha256: string;
+  state: string;
+  createdAt: string;
+}
+
 /** Everything the app asks of the server. The real client and the stand-in both implement it. */
 export interface Api {
   signUpWithEmail(input: { email: string; password: string; displayName: string; termsAccepted?: boolean }): Promise<Session>;
@@ -199,4 +216,12 @@ export interface Api {
   createInvite(input: { kind: InviteKind; groupId: string | null; groupName: string | null; guestSlots: { id: string; name: string }[]; memberCount: number | null }): Promise<Invite>;
   getInvite(token: string): Promise<InvitePreview>;
   claimInvite(token: string, guestId: string | null): Promise<ClaimResult>;
+
+  /** Optional managed encrypted cloud backup (disabled on server until approved and configured). */
+  backupCapabilities(): Promise<BackupCapabilities>;
+  listBackups(): Promise<BackupSnapshotMeta[]>;
+  createBackup(envelopeJson: string, idempotencyKey: string): Promise<BackupSnapshotMeta>;
+  downloadBackup(snapshotId: string): Promise<string>;
+  deleteBackup(snapshotId: string): Promise<{ deleted: boolean; cleanup: "completed" | "pending" }>;
+  deleteAllBackups(confirm: boolean): Promise<{ deleted: boolean; count: number; cleanup: "completed" | "pending" }>;
 }

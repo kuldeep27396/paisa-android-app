@@ -295,4 +295,24 @@ export const mockApi: Api = {
     // On the stand-in every invite was made on this phone, so there is nobody else to accept it.
     throw new ApiError("conflict", "This is your own invite. Send it to a friend and they can accept it on their phone.");
   },
+
+  async backupCapabilities() {
+    return { enabled: false, supportedFormat: "locked-backup", backupVersion: 1, maxBytes: 4_000_000, keepCount: 3 };
+  },
+  async listBackups() {
+    await signedIn();
+    return [];
+  },
+  async createBackup() {
+    throw new ApiError("unavailable", "Cloud backup is not switched on in this version yet.");
+  },
+  async downloadBackup() {
+    throw new ApiError("not-found", "That backup could not be found.");
+  },
+  async deleteBackup() {
+    return { deleted: true, cleanup: "completed" as const };
+  },
+  async deleteAllBackups() {
+    return { deleted: true, count: 0, cleanup: "completed" as const };
+  },
 };

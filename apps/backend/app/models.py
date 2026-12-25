@@ -256,3 +256,35 @@ class CardSuggestion(Base):
     base_percent: Mapped[float] = mapped_column(Float)
     percents: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BackupSnapshot(Base):
+    """Metadata only for an optional encrypted cloud backup stored in private object storage."""
+    __tablename__ = "backup_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(String(36), index=True)
+    object_path: Mapped[str] = mapped_column(String(180), unique=True)
+    format_version: Mapped[int] = mapped_column(Integer, default=1)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    # pending, ready, deleting, deleted, failed
+    state: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "idempotency_key", name="uq_backup_snapshots_owner_key"),
+        Index("ix_backup_snapshots_owner_created", "owner_id", "created_at"),
+    )
+
+
+class BackupCleanup(Base):
+    """Retryable deletion queue for private backup objects; survives account deletion with opaque paths only."""
+    __tablename__ = "backup_cleanups"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    object_path: Mapped[str] = mapped_column(String(180), unique=True)
+    reason: Mapped[str] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

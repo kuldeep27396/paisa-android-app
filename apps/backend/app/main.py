@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .models import AiRead, Counter, EmailVerification, IdempotentAnswer, LoginAttempt, PasswordReset, RateHit, RefreshToken
-from .routers import admin, ai, auth, friends, invites, sync, users
+from .routers import admin, ai, auth, backups, friends, invites, sync, users
 
 
 @asynccontextmanager
@@ -64,7 +64,7 @@ def create_app() -> FastAPI:
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Frame-Options", "DENY")
         path = request.url.path
-        if path.startswith(("/api/v1/auth/", "/api/v1/admin/")) or path == "/api/v1/users/me/export":
+        if path.startswith(("/api/v1/auth/", "/api/v1/admin/", "/api/v1/backups")) or path == "/api/v1/users/me/export":
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -87,7 +87,7 @@ def create_app() -> FastAPI:
     def health():
         return {"ok": True}
 
-    for module in (auth, users, sync, friends, invites, ai, admin):
+    for module in (auth, users, sync, friends, invites, ai, backups, admin):
         app.include_router(module.router)
     return app
 

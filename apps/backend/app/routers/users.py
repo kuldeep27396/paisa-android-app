@@ -14,6 +14,7 @@ from ..models import DeletionRequest, Expense, Friendship, Group, GroupMember, I
 from ..security import current_user, rate_hit, read_token
 from ..shapes import lookup_out, user_out
 from ..sync import DELETED_USER, Book, user_key, visible_groups
+from .backups import queue_owner_backup_deletion
 
 router = APIRouter(prefix="/api/v1", tags=["users"])
 
@@ -177,6 +178,7 @@ def delete_account(db: Session, user: User) -> None:
     db.query(Invite).filter(Invite.inviter_id == user.id).delete()
     db.query(RefreshToken).filter(RefreshToken.user_id == user.id).delete()
     db.query(IdempotentAnswer).filter(IdempotentAnswer.user_id == user.id).delete()
+    queue_owner_backup_deletion(db, user.id, "account_deleted")
     db.delete(user)
 
 
