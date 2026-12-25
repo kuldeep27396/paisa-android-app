@@ -10,12 +10,10 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { canExport, exportTextFile } from "@/lib/device/files";
-import { cleanReceipts } from "@/lib/device/receipts";
 import { readable } from "@/lib/layout";
 import { expensesCsv } from "@/lib/paisa/backup/csv";
-import { emptyDb } from "@/lib/paisa/db";
 import * as svc from "@/lib/paisa/services";
-import { act, useDb } from "@/lib/paisa/store";
+import { currentBookOwner, deleteOwnerBook, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
 import { endSession, useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
@@ -32,13 +30,24 @@ export default function DeleteAccount() {
   const [error, setError] = useState<string | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [serverDeletedFor, setServerDeletedFor] = useState<string | null>(null);
   const withPassword = session?.user.provider === "email";
 
-  const wipePhone = async () => {
-    act(() => emptyDb());
-    cleanReceipts(new Set());
-    await endSession();
+  const clearLocalOwner = async (owner: string) => {
+    const result = await deleteOwnerBook(owner);
+    if (!result.ok) {
+      setError("Your account is gone, but local records on this phone could not be cleared yet. Retry cleanup.");
+      setBusy(false);
+      return false;
+    }
+    await endSession({ skipBookSwitch: true });
     router.replace("/onboarding");
+    return true;
+  };
+
+  const wipePhone = async () => {
+    const targetOwner = currentBookOwner();
+    await clearLocalOwner(targetOwner);
   };
 
   const exportFirst = async () => {
@@ -53,12 +62,18 @@ export default function DeleteAccount() {
 
   /** Asks again who it is, then deletes on the server, and only then clears this phone. */
   const deleteAccount = async (proof: { password: string } | { clerkToken: string }) => {
+    const targetOwner = session?.user.id ?? currentBookOwner();
     setBusy(true);
     setError(null);
+    if (serverDeletedFor === targetOwner) {
+      await clearLocalOwner(targetOwner);
+      return;
+    }
     try {
       const reauthToken = await api.reauthenticate(proof);
       await api.deleteMe(reauthToken);
-      await wipePhone();
+      setServerDeletedFor(targetOwner);
+      await clearLocalOwner(targetOwner);
     } catch (e) {
       setError(messageOf(e));
       setBusy(false);
@@ -88,7 +103,16 @@ export default function DeleteAccount() {
                 : "You have no account, so nothing is on a server. Everything saved on this phone is erased: people, groups, expenses, payments, budgets and bill photos."}
             </Text>
           </View>
-          {session ? (
+          {session && serverDeletedFor ? (
+            <View className="gap-stack">
+              <Text className={heading}>Finish clearing this phone</Text>
+              <Text className={body}>Your account has already been deleted on the server. Retry clearing its saved copy on this phone.</Text>
+              <Button className="min-h-[52px] bg-destructive" disabled={busy} onPress={() => { setBusy(true); void clearLocalOwner(serverDeletedFor); }}>
+                {busy ? "Clearing…" : "Retry local cleanup"}
+              </Button>
+              {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
+            </View>
+          ) : session ? (
             <View className="gap-stack">
               <Text className={heading}>Kept, without your name</Text>
               <Text className={body}>Expenses and payments in groups you shared stay for the other people in them, because they are their records too. Your part is shown as "Deleted user".</Text>
@@ -103,7 +127,16 @@ export default function DeleteAccount() {
             {exportNote ? <Text className="text-[13px] leading-[18px] text-destructive">{exportNote}</Text> : null}
           </View>
 
-          {session ? (
+          {session && serverDeletedFor ? (
+            <View className="gap-stack">
+              <Text className={heading}>Finish clearing this phone</Text>
+              <Text className={body}>Your account has already been deleted on the server. Retry clearing its saved copy on this phone.</Text>
+              <Button className="min-h-[52px] bg-destructive" disabled={busy} onPress={() => { setBusy(true); void clearLocalOwner(serverDeletedFor); }}>
+                {busy ? "Clearing…" : "Retry local cleanup"}
+              </Button>
+              {error ? <Text className="text-[15px] leading-[20px] text-destructive">{error}</Text> : null}
+            </View>
+          ) : session ? (
             <View className="gap-stack">
               <Text className={heading}>Confirm it's you</Text>
               {withPassword ? (

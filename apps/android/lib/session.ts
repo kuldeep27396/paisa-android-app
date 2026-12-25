@@ -61,10 +61,13 @@ export type BookMode = "switch" | "attachGuest" | "swapGuest";
 export async function startSession(next: Session, mode: BookMode = "switch"): Promise<void> {
   if (session?.user.id !== next.user.id) {
     // The book switches before the tokens do, so nothing can be sent under the new sign-in from the old book.
-    try {
-      await activateBook(next.user.id, mode);
-    } catch {
-      // The sign-in itself still stands; the book that opened is kept apart either way.
+    const opened = await activateBook(next.user.id, mode);
+    if (!opened.ok) {
+      throw new Error(
+        opened.reason === "damaged"
+          ? "Your saved records for this account could not be read. Nothing was changed."
+          : "Your saved records for this account could not be opened just now. Try again.",
+      );
     }
   }
   apply(next);
@@ -79,17 +82,15 @@ export async function updateSessionUser(user: ApiUser): Promise<void> {
 }
 
 /** Signs out on this phone. This account's book is put away whole and the guest book opens; nothing is deleted. */
-export async function endSession(): Promise<void> {
+export async function endSession(opts: { skipBookSwitch?: boolean } = {}): Promise<void> {
   if (!session) {
     apply(null);
     await store.clear().catch(() => {});
     return;
   }
   apply(null);
-  try {
-    await activateBook(GUEST_OWNER);
-  } catch {
-    // Signed out either way.
+  if (!opts.skipBookSwitch) {
+    await activateBook(GUEST_OWNER, "switch", { hideOnFailure: true }).catch(() => {});
   }
   await store.clear().catch(() => {});
 }

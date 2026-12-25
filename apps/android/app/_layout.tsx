@@ -23,7 +23,6 @@ import { Reminders } from "../components/paisa/Reminders";
 import { dailyDriveBackup, hydrateDrive } from "../lib/device/drive";
 import { clearOutbox, exportTextFile } from "../lib/device/files";
 import { autoDownloadModel } from "../lib/device/model";
-import { cleanReceipts } from "../lib/device/receipts";
 import { useT } from "../lib/i18n";
 import { getSession, hydrateSession, updateSessionUser, useSession } from "../lib/session";
 import { refreshFromServer, runSync, startSync } from "../lib/sync";
@@ -32,7 +31,7 @@ import { runRecurring } from "../lib/paisa/extras";
 import { todayIso } from "../lib/paisa/utils/date";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
-import { act, damagedSaveRaw, getDb, hydrate, isSampleMode, restoreLastGood, retrySave, setSampleMode, startFreshBook, useDb, useHydrated, useSaveStatus } from "../lib/paisa/store";
+import { act, damagedSaveRaw, hydrate, isBookReady, isSampleMode, restoreLastGood, retryOpen, retrySave, setSampleMode, startFreshBook, useDb, useHydrated, useSaveStatus } from "../lib/paisa/store";
 import { navigationThemes, useAppColorScheme, useThemeColors } from "../lib/theme";
 import { Button } from "../components/ui/Button";
 import { Text } from "../components/ui/Text";
@@ -114,9 +113,11 @@ export default function RootLayout() {
   }, [hydrated, theme]);
 
   // Repeating expenses that came due while the app was closed are written when it opens or comes back.
+  // Never run saves, sync, recurring entries or backup while the open book failed to open or is unreadable.
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || save.readFailed || save.unreadable) return;
     const run = () => {
+      if (!isBookReady()) return;
       act((current) => runRecurring(current, todayIso()));
       // The Drive backup, when it is on, is refreshed at most once a day and only if something changed.
       void dailyDriveBackup();
@@ -124,14 +125,15 @@ export default function RootLayout() {
       void refreshFromServer();
     };
     act((current) => runRecurring(current, todayIso()));
-    void hydrateDrive().then(dailyDriveBackup);
+    void hydrateDrive().then(() => {
+      if (isBookReady()) return dailyDriveBackup();
+    });
     startSync();
     void refreshFromServer();
     clearOutbox();
-    if (!isSampleMode()) cleanReceipts(new Set(getDb().expenses.flatMap((expense) => expense.receipt ?? [])));
     const sub = AppState.addEventListener("change", (state) => state === "active" && run());
     return () => sub.remove();
-  }, [hydrated]);
+  }, [hydrated, save.readFailed, save.unreadable]);
 
   // Download the on-device model in the background once settings are known (Wi-Fi only by default).
   // Deleting the model sets aiModelDisabled so it is not fetched again until the person asks for it.
@@ -219,9 +221,9 @@ export default function RootLayout() {
                     <Stack.Screen name="cards" options={pushed("Credit cards")} />
                   </Stack>
                 </ExpandHost>
-                {save.unreadable ? <SaveRecovery /> : null}
-                {!save.unreadable ? <TermsGate /> : null}
-                {save.failed && !save.unreadable ? <SaveBanner /> : null}
+                {save.readFailed ? <SaveReadFailure /> : save.unreadable ? <SaveRecovery /> : null}
+                {!save.readFailed && !save.unreadable ? <TermsGate /> : null}
+                {save.failed && !save.readFailed && !save.unreadable ? <SaveBanner /> : null}
                 <ToastHost />
                 <Reminders />
                 <LockGate />
@@ -232,6 +234,36 @@ export default function RootLayout() {
       </SafeAreaProvider>
     </GestureHandlerRootView>
     </ProviderGate>
+  );
+}
+
+/** Reading the saved book threw an error. Never overwrite it with a blank snapshot; retry the read instead. */
+function SaveReadFailure() {
+  const insets = useSafeAreaInsets();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const retry = async () => {
+    setBusy(true);
+    setNote(null);
+    const ok = await retryOpen();
+    if (!ok) setNote("Could not open your saved records yet. Nothing was overwritten. Try again.");
+    setBusy(false);
+  };
+  return (
+    <View className="absolute inset-0 justify-center bg-background px-margin" style={{ zIndex: 40, paddingBottom: insets.bottom + 24 }}>
+      <View className="gap-stack">
+        <Text accessibilityRole="header" className="text-[24px] font-bold leading-[30px] text-foreground">
+          Could not open your saved records
+        </Text>
+        <Text className="text-[17px] leading-[22px] text-foreground">
+          Paisa has not changed or overwritten anything. Try opening them again.
+        </Text>
+        <Button className="min-h-[52px]" disabled={busy} onPress={() => void retry()}>
+          {busy ? "Opening…" : "Retry opening"}
+        </Button>
+        {note ? <Text className="text-[15px] leading-[20px] text-destructive">{note}</Text> : null}
+      </View>
+    </View>
   );
 }
 

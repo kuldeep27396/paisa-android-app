@@ -84,3 +84,32 @@ export function adoptRestoredBook(incoming: Db, current: Db, owner: string): Db 
   };
   return adoptBook(restored, owner);
 }
+
+/** Collects every receipt filename referenced by expenses in a book. */
+export function collectBookReceipts(book: Db | null | undefined): string[] {
+  if (!book) return [];
+  const names = new Set<string>();
+  for (const expense of book.expenses) {
+    for (const name of expense.receipt ?? []) {
+      if (name) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+/** Computes receipt filenames safe to remove: only files unreferenced by surviving books when inventory is complete. */
+export function removableReceipts(
+  departingFiles: Iterable<string>,
+  survivingFiles: Set<string>,
+  inventoryComplete: boolean,
+): string[] {
+  if (!inventoryComplete) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const name of departingFiles) {
+    if (!name || seen.has(name) || survivingFiles.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}

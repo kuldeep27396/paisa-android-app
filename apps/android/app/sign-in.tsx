@@ -41,7 +41,13 @@ export default function SignIn() {
   const [pending, setPending] = useState<Session | null>(null);
 
   const complete = async (session: Session, mode: BookMode) => {
-    await startSession(session, mode);
+    setError(null);
+    try {
+      await startSession(session, mode);
+    } catch (e) {
+      setError(messageOf(e));
+      return;
+    }
     success();
     void runSync();
     void refreshFromServer();
