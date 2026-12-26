@@ -39,13 +39,28 @@ function fixOcrDigits(raw: string): string {
     .replace(/[Bb]/g, '8');
 }
 
+/**
+ * Fixes unambiguous OCR lookalikes inside an amount token (e.g. "29O" -> "290", "29o.00" -> "290.00",
+ * "1OO" -> "100") only when the token actually contains at least one real digit.
+ * Never alters alphabetic words like "Only" or "Oil".
+ */
+function fixAmountLookalikes(raw: string): string | null {
+  if (!/\d/.test(raw)) return null;
+  if (!/^[0-9OoIl|,.\s]+$/.test(raw)) return null;
+  return raw.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1');
+}
+
 function toSafePaise(raw: string): number | null {
   try {
-    let cleaned = raw
+    const stripped = raw
       .trim()
       .replace(/^(?:₹|Rs\.?|Re\.?|INR)\s*/i, '')
-      .replace(/\/-$/, '')
+      .replace(/\/-$/, '');
+    const normalized = fixAmountLookalikes(stripped);
+    if (!normalized) return null;
+    let cleaned = normalized
       .replace(/\s*\.\s*/g, '.')
+      .replace(/\.$/, '')
       .replace(/,\s*(\d{2})$/, '.$1') // European/OCR comma-as-decimal: "420,50" -> "420.50"
       .replace(/[, ]+/g, '');
     if (!cleaned || !/\d/.test(cleaned)) return null;
@@ -71,9 +86,12 @@ function stripNonAmountSpans(line: string, utr?: string | null): string {
 const UTR_LABEL = /(?:utr|rrn|upi\s*(?:ref(?:erence)?|txn|transaction)?(?:\s*(?:id|no\.?|number))?|ref(?:erence)?\s*(?:no\.?|id|number)|txn\s*(?:id|no\.?)|transaction\s*(?:id|no\.?))/i;
 const UTR_DIGITS_TOKEN = /([0-9OoIl|SsBb][0-9OoIl|SsBb ]{10,16}[0-9OoIl|SsBb])/;
 
-const CURRENCY_AMOUNT = /(?:₹|Rs\.?|Re\.?|INR)\s*([0-9][0-9, ]*(?:\s*[.,]\s*[0-9]{1,2})?)(?:\/-)?/gi;
-const SLASH_AMOUNT = /(?<!\d)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*\/-/g;
-const DECIMAL_AMOUNT = /(?<!\d)([0-9][0-9,]*(?:\s*\.\s*[0-9]{2}))(?!\d)/g;
+// Allows O/o/I/l/| lookalikes inside amount tokens (e.g. "₹29O", "Rs. 29o.00") while requiring at least one real digit inside toSafePaise.
+// Space is allowed only when followed immediately by a digit, so "Rs. 290 Only" never captures the "O" of "Only".
+const AMT_DIG = '[0-9OoIl|]';
+const CURRENCY_AMOUNT = new RegExp(`(?:₹|Rs\\.?|Re\\.?|INR)\\s*(${AMT_DIG}(?:[0-9OoIl|,]|\\s+(?=[0-9]))*(?:\\s*[.,]\\s*${AMT_DIG}{1,2})?\\.?)(?:\\/-)?`, 'gi');
+const SLASH_AMOUNT = new RegExp(`(?<!\\d)(${AMT_DIG}[0-9OoIl|,]*?(?:\\.${AMT_DIG}{1,2})?)\\s*\\/-`, 'g');
+const DECIMAL_AMOUNT = new RegExp(`(?<!\\d)(${AMT_DIG}[0-9OoIl|,]*?(?:\\s*\\.\\s*${AMT_DIG}{2}))(?!\\d)`, 'g');
 
 function extractUtrFromWindow(windowText: string): string | null {
   const match = windowText.match(UTR_DIGITS_TOKEN);
@@ -187,8 +205,8 @@ function extractAmountFromLine(line: string): number | null {
       }
     }
   }
-  // Plain integer/decimal right at the end of a labeled total line (e.g. "Grand Total:120" or "420")
-  const trailing = sanitized.match(/(?:^|[\s:=])([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*$/);
+  // Plain integer/decimal (including lookalike O/o/I/l digits) right at the end of a labeled total line (e.g. "Grand Total:120" or "Total 29O.")
+  const trailing = sanitized.match(/(?:^|[\s:=])([0-9][0-9OoIl|,]*?(?:\.[0-9OoIl|]{1,2})?\.?)\s*$/);
   if (trailing) return toSafePaise(trailing[1]);
   return null;
 }
@@ -212,7 +230,7 @@ function scoreAndExtractTotal(lines: string[]): number | null {
     const afterLabel = match ? line.slice((match.index ?? 0) + match[0].length) : line;
     let amount = extractAmountFromLine(afterLabel);
     if (amount === null && i + 1 < lines.length && !isExcludedTotal(lines[i + 1], false)) {
-      if (/^(?:₹|Rs\.?|Re\.?|INR)?\s*[0-9][0-9, ]*(?:\s*[.,]\s*[0-9]{1,2})?(?:\/-)?$/i.test(lines[i + 1])) {
+      if (/^(?:₹|Rs\.?|Re\.?|INR)?\s*[0-9OoIl|][0-9OoIl|, ]*(?:\s*[.,]\s*[0-9OoIl|]{1,2})?\.?(?:\/-)?$/i.test(lines[i + 1])) {
         amount = toSafePaise(lines[i + 1]);
       }
     }

@@ -153,6 +153,92 @@ export function spokenIsComplete(spoken: Spoken): boolean {
   return spoken.groupId !== null && (spoken.draft.amountPaise ?? 0) > 0 && spoken.unknown.length === 0 && spoken.outside.length === 0;
 }
 
+const CLAUSE_SPLIT_RE = /(?:[,;\n।]+|\b(?:and|aur|then|phir|also|plus)\b)/i;
+const TRAILING_SHARED_SPLIT_RE = /(?:[,;\s]+)(?:(?:and|aur)\s+)?(?:(?:this|that|it)\s+(?:should|can|is|will)\s+(?:be\s+)?)?(?:split|divide[d]?|share[d]?)(?:\s+(?:equally|evenly))?\s+(?:between|among|amongst)\s+[^,;\n।]+$/i;
+const SHARED_TAIL_RE = /\b(?:between|among|amongst|split|divide|divided|share|shared|yesterday|today|tomorrow|last\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i;
+const COUNT_AFTER_NUM = new Set(['of', 'people', 'persons', 'friends', 'guys', 'ways', 'equal']);
+
+function clauseHasAmount(chunk: string): boolean {
+  const tokens = tokenizeTranscript(chunk);
+  return tokens.some((token, index) => {
+    if (token.kind !== 'num' || token.value < 1 || token.value > 10_000_000) return false;
+    const after = wordAt(tokens, index + 1);
+    if (token.value <= 20 && after !== null && COUNT_AFTER_NUM.has(after)) return false;
+    return true;
+  });
+}
+
+/**
+ * Splits a single utterance containing multiple independent expenses (e.g. "100 petrol and 250 lunch")
+ * while never splitting a single expense whose items or participants use "and" ("1200 dinner between Rohan and Priya").
+ * Trailing shared context without an amount ("split between Rohan and Priya", "yesterday") attaches to every clause.
+ */
+export function splitSpokenClauses(transcript: string): string[] {
+  const trimmed = transcript.trim();
+  if (!trimmed) return [];
+
+  // Pull off a trailing "split/divided between X and Y" before splitting on "and" inside the people list.
+  let body = trimmed;
+  let sharedTail = '';
+  const tailMatch = trimmed.match(TRAILING_SHARED_SPLIT_RE);
+  if (tailMatch && tailMatch.index !== undefined) {
+    const candidateBody = trimmed.slice(0, tailMatch.index).trim();
+    const candidateParts = candidateBody.split(CLAUSE_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
+    if (candidateParts.filter(clauseHasAmount).length >= 2) {
+      body = candidateBody;
+      sharedTail = tailMatch[0].replace(/^[,;\s]+/, '').trim();
+    }
+  }
+
+  const rawParts = body.split(CLAUSE_SPLIT_RE).map((part) => part.trim()).filter(Boolean);
+  if (rawParts.length <= 1) return [trimmed];
+
+  const amountCount = rawParts.filter(clauseHasAmount).length;
+  if (amountCount <= 1) return [trimmed];
+
+  const clauses: string[] = [];
+  for (let i = 0; i < rawParts.length; i += 1) {
+    const part = rawParts[i];
+    if (clauseHasAmount(part)) {
+      clauses.push(part);
+      continue;
+    }
+    const isLast = i === rawParts.length - 1;
+    const tailText = rawParts.slice(i).join(' ');
+    const remainingHaveAmount = rawParts.slice(i).some(clauseHasAmount);
+    if (!sharedTail && clauses.length >= 2 && !remainingHaveAmount && SHARED_TAIL_RE.test(tailText)) {
+      sharedTail = tailText;
+      break;
+    }
+    if (clauses.length === 0) {
+      rawParts[i + 1] = `${part} ${rawParts[i + 1] ?? ''}`.trim();
+    } else if (!sharedTail && isLast && SHARED_TAIL_RE.test(part)) {
+      sharedTail = part;
+    } else {
+      clauses[clauses.length - 1] = `${clauses[clauses.length - 1]} ${part}`;
+    }
+  }
+
+  if (clauses.length <= 1) return [trimmed];
+  return sharedTail ? clauses.map((clause) => `${clause} ${sharedTail}`) : clauses;
+}
+
+/**
+ * Reads one or many expenses from a single spoken utterance entirely on the phone.
+ * Single-expense sentences return `[readSpoken(...)]` unchanged.
+ */
+export function readSpokenMany(db: Db, transcript: string, today: string, preferredGroupId: string | null = null): Spoken[] {
+  const clauses = splitSpokenClauses(transcript);
+  if (clauses.length === 0) return [];
+  if (clauses.length === 1) return [readSpoken(db, clauses[0], today, preferredGroupId)];
+  return clauses.map((clause) => readSpoken(db, clause, today, preferredGroupId));
+}
+
+/** Pure sum helper for multi-draft voice review screens (screens hold no sums). */
+export function spokenTotalPaise(items: readonly Spoken[]): number {
+  return items.reduce((sum, item) => sum + (item.draft.amountPaise ?? 0), 0);
+}
+
 /** The expense a confirmed sentence becomes: I paid unless someone else was named, split equally between the people heard. */
 export function spokenToInput(db: Db, spoken: Spoken, today: string): NewExpenseInput {
   if (!spoken.groupId) throw new Error('Choose a group first');
