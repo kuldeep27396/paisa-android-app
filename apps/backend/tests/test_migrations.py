@@ -21,6 +21,36 @@ def test_upgrade_head_on_an_empty_database():
     assert {"users", "people", "reports", "rate_hits", "account_deletion_requests"} <= names
 
 
+def test_upgrade_merges_duplicate_people_and_blocks_new_live_duplicates():
+    db_path = os.path.join(tempfile.mkdtemp(prefix="paisa-migrations-"), "dupes.db")
+    alembic(db_path, "upgrade", "0013")
+    db = sqlite3.connect(db_path)
+    person = dict(display_name="Rohan", is_me=0, canon="g:creator-1", upi_vpa=None, updated_at="2026-12-26 00:00:00", deleted=0, revision=1)
+    db.execute("INSERT INTO people (id, owner_id, display_name, is_me, canon, upi_vpa, updated_at, deleted, revision, seq)"
+               " VALUES ('p1', 'user-1', :display_name, :is_me, :canon, :upi_vpa, :updated_at, :deleted, :revision, 1)", person)
+    db.execute("INSERT INTO people (id, owner_id, display_name, is_me, canon, upi_vpa, updated_at, deleted, revision, seq)"
+               " VALUES ('p2', 'user-1', :display_name, :is_me, :canon, :upi_vpa, :updated_at, :deleted, :revision, 2)", person)
+    db.commit()
+    db.close()
+
+    alembic(db_path, "upgrade", "head")
+    db = sqlite3.connect(db_path)
+    rows = db.execute("SELECT id, deleted FROM people WHERE canon = 'g:creator-1' ORDER BY seq").fetchall()
+    assert rows == [("p1", 0), ("p2", 1)]
+    try:
+        db.execute("INSERT INTO people (id, owner_id, display_name, is_me, canon, upi_vpa, updated_at, deleted, revision, seq)"
+                   " VALUES ('p3', 'user-1', 'Rohan again', 0, 'g:creator-1', NULL, '2026-12-26 01:00:00', 0, 1, 3)")
+        db.commit()
+        raise AssertionError("a second live copy of the same person must be refused")
+    except sqlite3.IntegrityError:
+        pass
+    # A tombstoned copy and a later live re-add still share canon legitimately.
+    db.execute("INSERT INTO people (id, owner_id, display_name, is_me, canon, upi_vpa, updated_at, deleted, revision, seq)"
+               " VALUES ('p4', 'user-1', 'Rohan re-added', 0, 'g:creator-1', NULL, '2026-12-26 02:00:00', 1, 1, 4)")
+    db.commit()
+    db.close()
+
+
 def test_upgrade_from_the_first_schema_keeps_existing_records():
     db_path = os.path.join(tempfile.mkdtemp(prefix="paisa-migrations-"), "old.db")
     alembic(db_path, "upgrade", "0001")
