@@ -49,7 +49,7 @@ describe("App routing and homepage", () => {
       expect(pre).toContain(screen.src);
     }
 
-    const apkUrl = "https://github.com/kuldeep27396/paisa-android-app/releases/download/v1.0.0-beta.1/paisa-v1.0.0-beta.1.apk";
+    const apkUrl = "https://github.com/kuldeep27396/paisa-android-app/releases/download/v1.0.0-beta.2/paisa-v1.0.0-beta.2.apk";
     const apkReady = renderToStaticMarkup(
       <HomePage repoPublic={true} playUrl={null} directApkUrl={apkUrl} />,
     );

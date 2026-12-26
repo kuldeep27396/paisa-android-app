@@ -30,7 +30,7 @@ export const RELEASES_URL = `${REPO_URL}/releases`;
  *   1. `REPO_PUBLIC` is true (repository visibility is Public on GitHub), and
  *   2. an anonymous HEAD/download check against `DIRECT_APK_URL` succeeds (200/302).
  */
-export const DIRECT_APK_TAG = "v1.0.0-beta.1";
+export const DIRECT_APK_TAG = "v1.0.0-beta.2";
 export const DIRECT_APK_READY = true;
 export const DIRECT_APK_URL = DIRECT_APK_TAG
   ? `${REPO_URL}/releases/download/${DIRECT_APK_TAG}/paisa-${DIRECT_APK_TAG}.apk`
