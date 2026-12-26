@@ -140,7 +140,9 @@ jobs:
           )
           assert "\nandroid {" in text
           text = text.replace("\nandroid {", loader + "\nandroid {", 1)
-          release = (
+          sc_match = re.search(r"\n(\s*)signingConfigs\s*\{", text)
+          assert sc_match, "signingConfigs block not found"
+          release_cfg = (
               "\n        release {\n"
               "            storeFile file(keystoreProperties['storeFile'])\n"
               "            storePassword keystoreProperties['storePassword']\n"
@@ -148,16 +150,21 @@ jobs:
               "            keyPassword keystoreProperties['keyPassword']\n"
               "        }"
           )
-          match = re.search(r"\n(\s*)debug \{", text)
-          assert match, "debug signing config not found"
-          text = text[:match.start()] + release + text[match.start():]
-          # Only the release build type may sign with the upload key (the debug block comes first).
-          release_block = re.search(r"\n\s*release \{", text)
-          assert release_block, "release build type not found"
-          at = text.find("signingConfig signingConfigs.debug", release_block.start())
-          assert at != -1, "release signing config not found"
-          text = text[:at] + "signingConfig signingConfigs.release" + text[at + len("signingConfig signingConfigs.debug"):]
+          text = text[:sc_match.end()] + release_cfg + text[sc_match.end():]
+          bt_match = re.search(r"\n(\s*)buildTypes\s*\{", text)
+          assert bt_match, "buildTypes block not found"
+          rel_bt = re.search(r"\n\s*release\s*\{", text[bt_match.end():])
+          assert rel_bt, "buildTypes.release block not found"
+          rel_start = bt_match.end() + rel_bt.start()
+          rel_debug_sig = re.search(r"signingConfig\s+signingConfigs\.debug", text[rel_start:])
+          assert rel_debug_sig, "signingConfig signingConfigs.debug not found in buildTypes.release"
+          between = text[rel_start:rel_start + rel_debug_sig.start()]
+          assert between.count("}") == 0, "signingConfig not found directly inside buildTypes.release"
+          s0 = rel_start + rel_debug_sig.start()
+          s1 = rel_start + rel_debug_sig.end()
+          text = text[:s0] + "signingConfig signingConfigs.release" + text[s1:]
           gradle.write_text(text)
+          print("Patched buildTypes.release signingConfig -> signingConfigs.release")
           PY
 
       - name: Build the release bundle
@@ -195,7 +202,12 @@ jobs:
             yes | sdkmanager "build-tools;35.0.0" >/dev/null
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           fi
-          "$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/apks-out/universal.apk"
+          CERTS=$("$APKSIGNER" verify --verbose --print-certs "$RUNNER_TEMP/apks-out/universal.apk")
+          echo "$CERTS"
+          if echo "$CERTS" | grep -qi "CN=Android Debug"; then
+            echo "::error::Bundle APK is signed with Android Debug key instead of the upload key!"
+            exit 1
+          fi
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort | tail -1)
           if [ -n "$ZIPALIGN" ]; then "$ZIPALIGN" -c -P 16 -v 4 "$RUNNER_TEMP/apks-out/universal.apk" >/dev/null && echo "zipalign: 16 KB pages OK" || echo "::warning::zipalign 16 KB check could not run or did not pass (the ELF check below is authoritative)"; fi
 
