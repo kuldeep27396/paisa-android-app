@@ -276,6 +276,46 @@ export function HomePage({
                   ? "Free for Android · Signed APK (no Play Store needed) · SHA-256 on GitHub Releases"
                   : "Free for Android · Coming to Google Play."}
             </p>
+
+            {/* Pre-release store badges (non-interactive until listings are live) */}
+            <div className="mt-5 flex flex-wrap items-center gap-3" aria-label="App store availability">
+              {playUrl ? (
+                <a
+                  href={playUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[52px] items-center gap-3 rounded-xl border border-white/60 bg-white/95 px-4 py-2 text-left text-[var(--ph-ink)] shadow-sm transition-opacity hover:opacity-95"
+                >
+                  <GooglePlayIcon />
+                  <span className="leading-tight">
+                    <span className="block text-[11px] font-medium text-[var(--ph-muted)]">Get it on</span>
+                    <span className="block text-[16px] font-semibold tracking-[-0.01em]">Google Play</span>
+                  </span>
+                </a>
+              ) : (
+                <span
+                  role="status"
+                  className="inline-flex min-h-[52px] select-none items-center gap-3 rounded-xl border border-white/60 bg-white/95 px-4 py-2 text-left text-[var(--ph-ink)] shadow-sm"
+                >
+                  <GooglePlayIcon />
+                  <span className="leading-tight">
+                    <span className="block text-[11px] font-medium text-[var(--ph-muted)]">Coming soon on</span>
+                    <span className="block text-[16px] font-semibold tracking-[-0.01em]">Google Play</span>
+                  </span>
+                </span>
+              )}
+
+              <span
+                role="status"
+                className="inline-flex min-h-[52px] select-none items-center gap-3 rounded-xl border border-white/60 bg-white/95 px-4 py-2 text-left text-[var(--ph-ink)] shadow-sm"
+              >
+                <AppleIcon />
+                <span className="leading-tight">
+                  <span className="block text-[11px] font-medium text-[var(--ph-muted)]">Coming soon on</span>
+                  <span className="block text-[16px] font-semibold tracking-[-0.01em]">App Store</span>
+                </span>
+              </span>
+            </div>
           </div>
 
           {/* Editorial dinner-table composition: torn paper receipt + gold line + real voice screenshot */}
@@ -798,5 +838,24 @@ export function HomePage({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function GooglePlayIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 shrink-0">
+      <path fill="#00D2FF" d="M3.2 2.4C2.9 2.7 2.8 3.2 2.8 3.8v16.4c0 .6.1 1.1.4 1.4l.1.1 9.2-9.2v-.2L3.3 2.3l-.1.1z" />
+      <path fill="#00F076" d="M15.6 15.6l-3.1-3.1v-.2l3.1-3.1.1.1 3.7 2.1c1 .6 1 1.5 0 2.1l-3.7 2.1-.1 0z" />
+      <path fill="#FF3A44" d="M15.7 15.5L12.5 12.3 3.2 21.6c.3.4.9.4 1.5.1l11-6.2z" />
+      <path fill="#FFC900" d="M15.7 9.1L4.7 2.9c-.6-.3-1.2-.3-1.5.1l9.3 9.3 3.2-3.2z" />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 shrink-0 fill-current">
+      <path d="M16.9 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.6-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.7-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7 1.3 0 1.6.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.4-.1 0-2.4-.9-2.4-3.5zM14.7 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z" />
+    </svg>
   );
 }
