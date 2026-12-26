@@ -81,19 +81,27 @@ def require_terms(user: User) -> None:
 def rate_hit(_db: Session | None, key: str, action: str, limit: int, window_seconds: int) -> None:
     """Counts one attempt and refuses with 429 once `limit` is passed within the window.
     Commits in its own short transaction so unrelated pending writes are never committed early."""
+    rate_check(_db, key, action, limit, window_seconds)
+    rate_record(_db, key, action)
+
+
+def rate_check(_db: Session | None, key: str, action: str, limit: int, window_seconds: int) -> None:
+    """Read-only 429 check that records nothing. Use before expensive work, then call `rate_record` on success only."""
     since = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
 
-    def _record(iso: Session) -> bool:
+    def _over(iso: Session) -> bool:
         count = iso.query(RateHit).filter(RateHit.key == key, RateHit.action == action, RateHit.created_at > since).count()
-        if count >= limit:
-            return False
-        iso.add(RateHit(key=key, action=action))
-        return True
+        return count >= limit
 
-    if not commit_isolated(_record):
+    if commit_isolated(_over):
         scope = "global" if key in ("all", "global") else "actor"
         log_event(_auth_log, logging.WARNING, "rate_limit.hit", action=action, scope=scope, limit=limit, window_s=window_seconds)
         raise HTTPException(status_code=429, detail="Too many tries. Wait a while and try again.")
+
+
+def rate_record(_db: Session | None, key: str, action: str) -> None:
+    """Records one completed attempt. Pairs with `rate_check` so failed work does not burn the daily allowance."""
+    commit_isolated(lambda iso: bool(iso.add(RateHit(key=key, action=action))))
 
 
 def _bearer(authorization: str | None) -> str | None:

@@ -204,7 +204,7 @@ def test_real_aes256_roundtrip_integrity_limits_and_cleanup(client, asha, bala, 
         assert snap1 not in [s["id"] for s in listed]
         assert any(t.startswith("https://store.private.blob.vercel-storage.com/") for t in store.deleted_targets)
 
-        # Failed upload leaves the 3 good snapshots untouched.
+        # Failed upload leaves the 3 good snapshots untouched and does not burn the daily allowance.
         store.fail_put = True
         failed = client.post(
             "/api/v1/backups", content=locked_envelope("5"),
@@ -214,7 +214,12 @@ def test_real_aes256_roundtrip_integrity_limits_and_cleanup(client, asha, bala, 
         assert len(asha.get("/api/v1/backups").json()["snapshots"]) == 3
         store.fail_put = False
 
-        # User daily upload limit triggers 429 on 6th attempt.
+        # 5th success still fits the allowance; the 6th attempt hits the user daily limit.
+        fifth = client.post(
+            "/api/v1/backups", content=locked_envelope("5"),
+            headers={**asha.headers, "Idempotency-Key": "k5-retry", "Content-Type": "application/json"},
+        )
+        assert fifth.status_code == 201
         limited = client.post(
             "/api/v1/backups", content=locked_envelope("6"),
             headers={**asha.headers, "Idempotency-Key": "k6", "Content-Type": "application/json"},
