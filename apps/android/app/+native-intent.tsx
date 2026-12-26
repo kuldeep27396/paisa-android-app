@@ -1,6 +1,7 @@
 import { DRIVE_RETURN_PATH } from "@/lib/device/drive";
+import { resolveIncomingPath } from "@/lib/paisa/authFlow";
 
-/** Google sends the person back to the app after sign-in; that address is not a screen, so stay on the backup screen. */
+/** Return addresses from Google Drive and sign-in OAuth are not screens; route them safely. */
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
-  return path.includes(DRIVE_RETURN_PATH) ? "/backup" : path;
+  return resolveIncomingPath(path, DRIVE_RETURN_PATH);
 }
