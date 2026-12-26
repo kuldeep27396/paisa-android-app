@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     backup_downloads_global_per_day: int = 60
     blob_read_write_token: str = ""
     blob_api_base_url: str = "https://blob.vercel-storage.com"
+    # Optional structured logging controls (stdout JSON for Vercel runtime logs).
+    log_level: str = "INFO"
+    slow_query_ms: int = 500
+    slow_request_ms: int = 1500
     sync_page_size: int = 200
 
     @property
