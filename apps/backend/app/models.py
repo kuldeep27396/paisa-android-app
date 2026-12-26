@@ -10,7 +10,7 @@ shared records store a *canonical* key for each person instead:
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -60,8 +60,12 @@ class RefreshToken(Base):
 
 
 class Person(Base):
-    """One entry in one account's own list of people."""
+    """One entry in one account's own list of people. At most one live row per (owner, canon):
+    deleted rows may share canon so a deleted contact can be re-added later."""
     __tablename__ = "people"
+    __table_args__ = (
+        Index("uq_people_live_canon", "owner_id", "canon", unique=True, sqlite_where=text("deleted = 0"), postgresql_where=text("deleted = false")),
+    )
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner_id: Mapped[str] = mapped_column(String(36), index=True)
     display_name: Mapped[str] = mapped_column(String(120))

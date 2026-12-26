@@ -33,6 +33,7 @@ mock.module('@react-native-async-storage/async-storage', () => ({ default: fakeA
 
 const {
   act,
+  actWith,
   activateBook,
   deleteOwnerBook,
   getDb,
@@ -109,6 +110,41 @@ describe('store read-failure protection', () => {
     await hydrate();
     expect(getDb().expenses[0]?.amountPaise).toBe(50_000);
     expect(useSaveStatus).toBeDefined();
+  });
+
+  test('act and actWith report failure instead of pretending to save on an unopenable book', async () => {
+    const guest = seedBook('guest', 'Guest', 50_000);
+    writeSeed('guest', guest);
+    storage.set(INDEX_KEY, JSON.stringify({ activeOwner: 'guest', owners: ['guest'] }));
+    readThrowAlways.add(bookKey('guest'));
+    readThrowAlways.add(goodKey('guest'));
+
+    await hydrate();
+    expect(getSaveStatus().readFailed).toBe(true);
+    const inputFor = (current: ReturnType<typeof getDb>) => {
+      const meId = current.settings.meId ?? '';
+      return {
+        groupId: svc.groups(current)[0].id,
+        description: 'New entry',
+        amountPaise: 25_000,
+        payerPersonId: meId,
+        accountId: null,
+        categoryId: null,
+        date: '2026-12-26',
+        split: { type: 'equal' as const, values: { [meId]: 1 } },
+        note: null,
+        createdBy: 'manual' as const,
+      };
+    };
+    expect(act((current) => svc.createExpense(current, inputFor(current)).db)).toBe(false);
+    expect(() => actWith((current) => svc.createExpense(current, inputFor(current)))).toThrow();
+
+    readThrowAlways.delete(bookKey('guest'));
+    readThrowAlways.delete(goodKey('guest'));
+    const retried = await retryOpen();
+    expect(retried).toBe(true);
+    const created = actWith((current) => svc.createExpense(current, inputFor(current)));
+    expect(getDb().expenses.some((expense) => expense.id === created.expense.id)).toBe(true);
   });
 
   test('switch read error makes zero writes and leaves the open book untouched', async () => {

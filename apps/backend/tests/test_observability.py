@@ -173,6 +173,19 @@ def test_sanitize_fields_and_sql_redaction():
     assert "abc.def.ghi" not in masked
     assert "[parameters: <redacted>]" in masked
     assert "Bearer <redacted>" in masked
+
+    # Traceback-shaped leaks: Postgres conflict detail, an SMTP refusal dict, and a reset link token.
+    leaky = (
+        'IntegrityError: (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "users_email_key"\n'
+        "DETAIL:  Key (email)=(private-asha@example.com) already exists.\n"
+        "smtplib.SMTPRecipientsRefused: {'rohan@example.org': (550, b'5.1.1 mailbox unavailable')}\n"
+        "open https://paisa-pals.vercel.app/reset-password/abcSECREToken123 within 30 minutes"
+    )
+    masked = redact_text(leaky, limit=2000)
+    assert "private-asha@example.com" not in masked
+    assert "rohan@example.org" not in masked
+    assert "abcSECREToken123" not in masked
+    assert "Key (email)" in masked
     assert resolve_request_id(None)
 
 

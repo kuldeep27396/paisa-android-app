@@ -156,6 +156,7 @@ export const HI: Dictionary = {
     'An older Google Drive backup connection is paused to keep accounts separate. Reconnect Drive to use it with this account.': 'खातों को अलग रखने के लिए पुराना Google Drive बैकअप कनेक्शन रोक दिया गया है। इस खाते के साथ उपयोग करने के लिए Drive को फिर से जोड़ें।',
     'Your saved records for this account could not be read. Nothing was changed.': 'इस खाते के सहेजे गए रिकॉर्ड पढ़े नहीं जा सके। कुछ भी बदला नहीं गया।',
     'Your saved records for this account could not be opened just now. Try again.': 'इस खाते के सहेजे गए रिकॉर्ड अभी खोले नहीं जा सके। फिर से कोशिश करें।',
+    'Your records could not be saved just now. Try again.': 'आपके रिकॉर्ड अभी सेव नहीं हो सके। फिर से कोशिश करें।',
     'Currency cannot be changed after adding expenses, payments, income, or budgets.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती।',
     'Currency cannot be changed after adding expenses, payments, income, or budgets. Existing amounts stay in {currency}.': 'खर्च, भुगतान, आय या बजट जोड़ने के बाद मुद्रा बदली नहीं जा सकती। पुरानी रक़में {currency} में ही रहेंगी।',
     // Credit card statement review

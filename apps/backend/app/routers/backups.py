@@ -23,7 +23,7 @@ from ..config import get_settings
 from ..db import DbSession, commit_isolated
 from ..models import BackupCleanup, BackupSnapshot, User, new_id
 from ..observability import log_event
-from ..security import current_user, rate_hit, require_terms
+from ..security import current_user, rate_check, rate_hit, rate_record, require_terms
 
 router = APIRouter(prefix="/api/v1/backups", tags=["backups"])
 log = logging.getLogger("paisa.backups")
@@ -170,8 +170,8 @@ async def create_backup(
         return existing_payload
 
     try:
-        rate_hit(None, user.id, "backup_upload_user", settings.backup_uploads_per_user_per_day, 86400)
-        rate_hit(None, "global", "backup_upload_global", settings.backup_uploads_global_per_day, 86400)
+        rate_check(None, user.id, "backup_upload_user", settings.backup_uploads_per_user_per_day, 86400)
+        rate_check(None, "global", "backup_upload_global", settings.backup_uploads_global_per_day, 86400)
     except HTTPException:
         raise HTTPException(
             429,
@@ -273,6 +273,9 @@ async def create_backup(
     if out is None:
         log_event(log, logging.WARNING, "backup.upload.owner_removed", snapshot_id=row.id)
         raise HTTPException(409, "Account was removed before the backup finished.")
+    # Count the upload only once it is stored and ready: failed or full-storage attempts keep the allowance.
+    rate_record(None, user.id, "backup_upload_user")
+    rate_record(None, "global", "backup_upload_global")
     log_event(log, logging.INFO, "backup.upload.ok", snapshot_id=row.id, size_bytes=len(raw), pruned_n=len(pruned_targets))
     return out
 

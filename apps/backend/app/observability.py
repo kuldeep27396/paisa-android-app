@@ -26,6 +26,9 @@ from sqlalchemy.engine import Engine
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SQL_PARAMS_RE = re.compile(r"\[parameters:.*?\]", re.DOTALL | re.IGNORECASE)
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PG_KEY_VALUE_RE = re.compile(r"\(([A-Za-z0-9_]+)\)=\([^)]*\)")
+_TOKEN_LINK_RE = re.compile(r"(/(?:reset-password|verify-email|invite)/)[^\s'\"\])}]+")
 _SQL_TABLE_RE = re.compile(
     r"^\s*(?:SELECT\b.*?\bFROM|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+\"?([a-zA-Z_][a-zA-Z0-9_]{0,39})\"?",
     re.IGNORECASE | re.DOTALL,
@@ -144,7 +147,10 @@ def current_db_stats() -> dict[str, float | int]:
 def redact_text(value: str, limit: int = 240) -> str:
     masked = _SQL_PARAMS_RE.sub("[parameters: <redacted>]", value)
     masked = _BEARER_RE.sub(r"\1<redacted>", masked)
-    return masked[:limit]
+    # Tracebacks can still carry addresses ("Key (email)=(a@b.com) already exists", SMTP errors) and token links.
+    masked = _PG_KEY_VALUE_RE.sub(r"(\1)=(<redacted>)", masked)
+    masked = _TOKEN_LINK_RE.sub(r"\1<redacted>", masked)
+    return _EMAIL_RE.sub("<redacted>", masked)[:limit]
 
 
 def _is_sensitive_key(key: str) -> bool:
