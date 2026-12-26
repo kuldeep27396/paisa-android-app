@@ -154,7 +154,10 @@ export function spokenIsComplete(spoken: Spoken): boolean {
 }
 
 const CLAUSE_SPLIT_RE = /(?:[,;\n।]+|\b(?:and|aur|then|phir|also|plus)\b)/i;
-const TRAILING_SHARED_SPLIT_RE = /(?:[,;\s]+)(?:(?:and|aur)\s+)?(?:(?:this|that|it)\s+(?:should|can|is|will)\s+(?:be\s+)?)?(?:split|divide[d]?|share[d]?)(?:\s+(?:equally|evenly))?\s+(?:between|among|amongst)\s+[^,;\n।]+$/i;
+const DATE_TAIL_PATTERN = '(?:yesterday|today|tomorrow|last\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))';
+const TRAILING_SHARED_DATE_RE = new RegExp(`(?:[,;\\s]+)${DATE_TAIL_PATTERN}$`, 'i');
+const DATE_WORD_RE = new RegExp(`\\b${DATE_TAIL_PATTERN}\\b`, 'i');
+const TRAILING_SHARED_SPLIT_RE = /(?:[,;\s]+)(?:(?:and|aur)\s+)?(?:(?:this|that|it|them)\s+(?:should|can|is|will)\s+(?:be\s+)?)?(?:split|divide[d]?|share[d]?)(?:\s+(?:it|this|that|them))?(?:\s+(?:equally|evenly))?\s+(?:between|among|amongst)\s+[^,;\n।]+$/i;
 const SHARED_TAIL_RE = /\b(?:between|among|amongst|split|divide|divided|share|shared|yesterday|today|tomorrow|last\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i;
 const COUNT_AFTER_NUM = new Set(['of', 'people', 'persons', 'friends', 'guys', 'ways', 'equal']);
 
@@ -177,19 +180,33 @@ export function splitSpokenClauses(transcript: string): string[] {
   const trimmed = transcript.trim();
   if (!trimmed) return [];
 
-  // Pull off a trailing "split/divided between X and Y" before splitting on "and" inside the people list.
   let body = trimmed;
-  let sharedTail = '';
-  const tailMatch = trimmed.match(TRAILING_SHARED_SPLIT_RE);
-  if (tailMatch && tailMatch.index !== undefined) {
-    const candidateBody = trimmed.slice(0, tailMatch.index).trim();
+  let sharedDate = '';
+  let sharedSplit = '';
+
+  // Pull off a trailing bare date only when earlier clauses carry no date of their own.
+  const dateMatch = body.match(TRAILING_SHARED_DATE_RE);
+  if (dateMatch && dateMatch.index !== undefined) {
+    const candidateBody = body.slice(0, dateMatch.index).trim();
     const candidateParts = candidateBody.split(CLAUSE_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
-    if (candidateParts.filter(clauseHasAmount).length >= 2) {
+    if (candidateParts.filter(clauseHasAmount).length >= 2 && !DATE_WORD_RE.test(candidateBody)) {
       body = candidateBody;
-      sharedTail = tailMatch[0].replace(/^[,;\s]+/, '').trim();
+      sharedDate = dateMatch[0].replace(/^[,;\s]+/, '').trim();
     }
   }
 
+  // Pull off a trailing "split/divide (it) between X and Y" before splitting on "and" inside the people list.
+  const tailMatch = body.match(TRAILING_SHARED_SPLIT_RE);
+  if (tailMatch && tailMatch.index !== undefined) {
+    const candidateBody = body.slice(0, tailMatch.index).trim();
+    const candidateParts = candidateBody.split(CLAUSE_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
+    if (candidateParts.filter(clauseHasAmount).length >= 2) {
+      body = candidateBody;
+      sharedSplit = tailMatch[0].replace(/^[,;\s]+/, '').trim();
+    }
+  }
+
+  let sharedTail = [sharedSplit, sharedDate].filter(Boolean).join(' ');
   const rawParts = body.split(CLAUSE_SPLIT_RE).map((part) => part.trim()).filter(Boolean);
   if (rawParts.length <= 1) return [trimmed];
 

@@ -26,6 +26,7 @@ import { act, actWith, getDb, useDb } from "@/lib/paisa/store";
 import { useSession } from "@/lib/session";
 import { api, messageOf } from "@/services/api";
 import { isValidIsoDate, parseIsoDate, todayIso, toIsoDate } from "@/lib/paisa/utils/date";
+import { markVoiceDraftSaved } from "@/lib/paisa/voice/pendingEdit";
 import { ruleParseExpense } from "@/lib/paisa/voice/ruleParser";
 import { tokenizeTranscript } from "@/lib/paisa/voice/tokenize";
 import { useThemeColors } from "@/lib/theme";
@@ -49,6 +50,8 @@ type Params = {
   id?: string; groupId?: string; amount?: string; description?: string; accountId?: string; categoryId?: string; payer?: string; date?: string;
   /** Set when the form opens on a draft read from a voice clip or a bill photo: it must be checked and confirmed, never saved on its own. */
   review?: "voice" | "receipt"; splitType?: SplitType; included?: string; sample?: string; draftCurrency?: string; receipt?: string;
+  /** Set when editing one card from a multi-draft voice review so saving removes only that card on return. */
+  voiceDraftKey?: string;
   /** The lines read from a bill photo, as JSON: `[{ name, amountPaise }]`. */
   items?: string;
 };
@@ -194,6 +197,7 @@ export default function ExpenseEdit() {
       else savedId = actWith((current) => svc.createExpense(current, { ...input, groupId, createdBy: review ?? "manual" })).expense.id;
       const id = savedId;
       if (repeat !== "never" && !repeats) act((current) => x.repeatExpense(current, id, repeat).db);
+      markVoiceDraftSaved(params.voiceDraftKey);
       success();
       router.back();
     } catch (e) {

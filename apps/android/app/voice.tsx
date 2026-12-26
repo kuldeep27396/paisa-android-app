@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -18,6 +18,7 @@ import * as svc from "@/lib/paisa/services";
 import { act, actWith, useDb, useSampleMode } from "@/lib/paisa/store";
 import { parseIsoDate, todayIso } from "@/lib/paisa/utils/date";
 import type { VoiceContext } from "@/lib/paisa/voice/context";
+import { clearVoiceDraftSession, consumeSavedVoiceDraftIndices, makeVoiceDraftKey } from "@/lib/paisa/voice/pendingEdit";
 import { readSpokenMany, spokenIsComplete, spokenToInput, spokenTotalPaise, type Spoken } from "@/lib/paisa/voice/spoken";
 import { useSpeechRecognitionEvent } from "@/lib/speech";
 import { useThemeColors } from "@/lib/theme";
@@ -61,10 +62,20 @@ export default function VoiceExpense() {
   const [error, setError] = useState<string | null>(null);
   const [removedIndices, setRemovedIndices] = useState<number[]>([]);
   const demoTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const draftSessionRef = useRef(1);
+  const multiCountRef = useRef(0);
+  const removedRef = useRef<number[]>([]);
+  removedRef.current = removedIndices;
+
+  const resetDraftSession = () => {
+    clearVoiceDraftSession(draftSessionRef.current);
+    draftSessionRef.current += 1;
+    setRemovedIndices([]);
+  };
 
   const dictation = useDictation((heard) => {
     setText(heard);
-    setRemovedIndices([]);
+    resetDraftSession();
     setError(null);
   });
   // The phone reports loudness from -2 (quiet) to 10.
@@ -72,11 +83,25 @@ export default function VoiceExpense() {
   const listening = dictation.listening || demo;
   useEffect(() => () => {
     if (demoTimer.current) clearInterval(demoTimer.current);
+    clearVoiceDraftSession(draftSessionRef.current);
   }, []);
 
   // Rules run synchronously and always win on amounts, people and group.
   const allSpoken = text.trim() ? readSpokenMany(db, text, today, groupId ?? null) : [];
   const isMulti = allSpoken.length > 1;
+  multiCountRef.current = isMulti ? allSpoken.length : 0;
+
+  useFocusEffect(
+    useCallback(() => {
+      const total = multiCountRef.current;
+      if (total <= 1) return;
+      const saved = consumeSavedVoiceDraftIndices(draftSessionRef.current, total);
+      if (saved.length === 0) return;
+      const merged = Array.from(new Set([...removedRef.current, ...saved]));
+      setRemovedIndices(merged);
+      if (merged.length >= total) router.back();
+    }, []),
+  );
   const spoken = allSpoken.length === 1 ? allSpoken[0] : null;
   const group = svc.activeGroups(db).find((g) => g.id === spoken?.groupId);
   const members = spoken?.groupId ? svc.groupMembers(db, spoken.groupId) : [];
@@ -124,7 +149,7 @@ export default function VoiceExpense() {
   const start = () => {
     tick();
     setText("");
-    setRemovedIndices([]);
+    resetDraftSession();
     setRefined(null);
     setError(null);
     void dictation.start();
@@ -134,10 +159,10 @@ export default function VoiceExpense() {
 
   const playExample = () => {
     const friends = svc.people(db).filter((p) => !p.isMe).slice(0, 2).map((p) => p.name.trim().split(/\s+/)[0]);
-    const words = (friends.length === 2 ? `I paid 1200 for dinner yesterday and this should be divided between ${friends[0]} and ${friends[1]}` : "I paid 250 for groceries today").split(" ");
+    const words = (friends.length === 2 ? `I spent 100 on petrol and 250 on lunch, divide it between ${friends[0]} and ${friends[1]}` : "I paid 250 for groceries today").split(" ");
     if (demoTimer.current) clearInterval(demoTimer.current);
     setText("");
-    setRemovedIndices([]);
+    resetDraftSession();
     setRefined(null);
     setError(null);
     setDemo(true);
@@ -154,24 +179,27 @@ export default function VoiceExpense() {
     }, 240);
   };
 
-  const openEdit = (item: Spoken) => {
+  const openEdit = (item: Spoken, index?: number) => {
     if (!item.groupId) return;
     const d = item.draft;
-    router.replace({
-      pathname: "/expense/edit",
-      params: {
-        review: "voice",
-        groupId: item.groupId,
-        amount: d.amountPaise != null ? String(d.amountPaise) : "",
-        description: whatOf(item) ?? "",
-        payer: d.payerPersonId ?? "",
-        date: d.date ?? today,
-        splitType: "equal",
-        included: item.participants.join(","),
-        categoryId: d.categoryId ?? "",
-        accountId: d.accountId ?? "",
-      },
-    });
+    const params = {
+      review: "voice" as const,
+      groupId: item.groupId,
+      amount: d.amountPaise != null ? String(d.amountPaise) : "",
+      description: whatOf(item) ?? "",
+      payer: d.payerPersonId ?? "",
+      date: d.date ?? today,
+      splitType: "equal" as const,
+      included: item.participants.join(","),
+      categoryId: d.categoryId ?? "",
+      accountId: d.accountId ?? "",
+    };
+    if (isMulti && index !== undefined) {
+      // Keep sibling drafts alive on the stack; saving removes only this card when returning.
+      router.push({ pathname: "/expense/edit", params: { ...params, voiceDraftKey: makeVoiceDraftKey(draftSessionRef.current, index) } });
+      return;
+    }
+    router.replace({ pathname: "/expense/edit", params });
   };
 
   const save = () => {
@@ -264,7 +292,7 @@ export default function VoiceExpense() {
                 </Text>
               ) : null}
               <View className="flex-row items-center gap-stack">
-                <Button variant="tinted" className="min-h-[44px] flex-1" onPress={() => openEdit(item)}>
+                <Button variant="tinted" className="min-h-[44px] flex-1" onPress={() => openEdit(item, index)}>
                   Edit details
                 </Button>
                 <Button variant="ghost" className="min-h-[44px]" onPress={() => setRemovedIndices((prev) => [...prev, index])}>
