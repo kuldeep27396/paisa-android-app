@@ -3,7 +3,8 @@ import { emptyDb, type Db } from "../../db";
 import * as svc from "../../services";
 import { refineDraft } from "../../ai/extract";
 import type { VoiceContext } from "../context";
-import { readSpoken, spokenIsComplete, spokenToInput } from "../spoken";
+import { clearVoiceDraftSession, consumeSavedVoiceDraftIndices, makeVoiceDraftKey, markVoiceDraftSaved } from "../pendingEdit";
+import { readSpoken, readSpokenMany, splitSpokenClauses, spokenIsComplete, spokenToInput, spokenTotalPaise } from "../spoken";
 
 const TODAY = "2026-12-24";
 
@@ -146,5 +147,76 @@ describe("a spoken split", () => {
     );
     expect(gapFilled.date).toBe("2026-12-22");
     expect(spokenToInput(b.db, { ...noDate, draft: gapFilled }, TODAY).date).toBe("2026-12-22");
+  });
+});
+
+describe("multiple expenses in one voice sentence", () => {
+  it("splits multiple amount clauses without falsely splitting single expenses or participant lists", () => {
+    expect(splitSpokenClauses("I paid 1200 for dinner yesterday and this should be divided between Rohan and Priya")).toHaveLength(1);
+    expect(splitSpokenClauses("250 for bread and milk")).toHaveLength(1);
+    expect(splitSpokenClauses("I have spent 100 in petrol and 250 in lunch and 80 in coffee")).toEqual([
+      "I have spent 100 in petrol",
+      "250 in lunch",
+      "80 in coffee",
+    ]);
+  });
+
+  it("parses multiple expenses, applies shared trailing split/date, and keeps per-clause splits separate", () => {
+    const b = book();
+    const shared = readSpokenMany(b.db, "I spent 100 on petrol and 250 on lunch split between Rohan and Priya", TODAY);
+    expect(shared).toHaveLength(2);
+    expect(shared[0].draft.amountPaise).toBe(10_000);
+    expect(shared[1].draft.amountPaise).toBe(25_000);
+    expect(shared[0].participants).toEqual([b.rohan, b.priya]);
+    expect(shared[1].participants).toEqual([b.rohan, b.priya]);
+    expect(spokenTotalPaise(shared)).toBe(35_000);
+    expect(shared.every((item) => spokenIsComplete(item))).toBe(true);
+
+    // Demo phrase wording: comma + "divide it between X and Y"
+    const demo = readSpokenMany(b.db, "I spent 100 on petrol and 250 on lunch, divide it between Rohan and Priya", TODAY);
+    expect(demo).toHaveLength(2);
+    expect(demo[0].draft.amountPaise).toBe(10_000);
+    expect(demo[1].draft.amountPaise).toBe(25_000);
+    expect(demo[0].participants).toEqual([b.rohan, b.priya]);
+    expect(demo[1].participants).toEqual([b.rohan, b.priya]);
+
+    // Bare trailing date applies to every clause only when earlier clauses carry no date.
+    const sharedDate = readSpokenMany(b.db, "100 petrol and 250 lunch yesterday", TODAY);
+    expect(sharedDate).toHaveLength(2);
+    expect(sharedDate[0].draft.date).toBe("2026-12-23");
+    expect(sharedDate[1].draft.date).toBe("2026-12-23");
+
+    const sharedSplitAndDate = readSpokenMany(b.db, "100 petrol and 250 lunch split between Rohan and Priya yesterday", TODAY);
+    expect(sharedSplitAndDate).toHaveLength(2);
+    expect(sharedSplitAndDate[0].participants).toEqual([b.rohan, b.priya]);
+    expect(sharedSplitAndDate[1].participants).toEqual([b.rohan, b.priya]);
+    expect(sharedSplitAndDate[0].draft.date).toBe("2026-12-23");
+    expect(sharedSplitAndDate[1].draft.date).toBe("2026-12-23");
+
+    const perClauseDates = readSpokenMany(b.db, "100 petrol yesterday and 250 lunch today", TODAY);
+    expect(perClauseDates).toHaveLength(2);
+    expect(perClauseDates[0].draft.date).toBe("2026-12-23");
+    expect(perClauseDates[1].draft.date).toBe(TODAY);
+
+    const distinct = readSpokenMany(b.db, "100 petrol with Rohan and 250 lunch with Priya", TODAY);
+    expect(distinct).toHaveLength(2);
+    expect(distinct[0].participants).toEqual([b.meId, b.rohan]);
+    expect(distinct[1].participants).toEqual([b.meId, b.priya]);
+
+    const hinglish = readSpokenMany(b.db, "100 ka petrol aur 200 ka khana", TODAY);
+    expect(hinglish).toHaveLength(2);
+    expect(hinglish[0].draft.amountPaise).toBe(10_000);
+    expect(hinglish[1].draft.amountPaise).toBe(20_000);
+  });
+
+  it("tracks saved multi-draft edits by session and index without affecting sibling drafts", () => {
+    clearVoiceDraftSession(99);
+    markVoiceDraftSaved(makeVoiceDraftKey(99, 1));
+    expect(consumeSavedVoiceDraftIndices(99, 3)).toEqual([1]);
+    // Consumed once so refocusing without saving again is a no-op.
+    expect(consumeSavedVoiceDraftIndices(99, 3)).toEqual([]);
+    markVoiceDraftSaved(makeVoiceDraftKey(99, 0));
+    clearVoiceDraftSession(99);
+    expect(consumeSavedVoiceDraftIndices(99, 3)).toEqual([]);
   });
 });

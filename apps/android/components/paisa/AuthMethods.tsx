@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ClerkProvider, useAuth, useSignIn, useSignUp, useSSO, useUser, type TokenCache } from "@clerk/clerk-expo";
+import * as Linking from "expo-linking";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -254,7 +255,8 @@ export function ProviderGoogleButton({ agreed, modeUp, disabled, onToken, onErro
     setSignInPending(true);
     let keepPending = false;
     try {
-      const flow = await startSSOFlow({ strategy: "oauth_google" });
+      const redirectUrl = Linking.createURL("oauth-native-callback");
+      const flow = await startSSOFlow({ strategy: "oauth_google", redirectUrl });
       if (!gateRef.current.isActive(attemptId)) return;
       if (!flow.createdSessionId) {
         onError("Google sign-in was cancelled.");
