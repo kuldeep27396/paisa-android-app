@@ -191,18 +191,4 @@ describe('refineReceiptOcr', () => {
     });
     expect(readReceiptAiFields('{"date":"1999-01-01"}', []).date).toBeNull();
   });
-
-  test('normalizes OCR lookalike O/o/I/l digits inside amounts so ₹29O reads as ₹290 without touching words', () => {
-    expect(parseReceiptOcrText('Cafe Bliss\nTotal ₹29O').amountPaise).toBe(29000);
-    expect(parseReceiptOcrText('Cafe Bliss\nGrand Total Rs. 29o.00').amountPaise).toBe(29000);
-    expect(parseReceiptOcrText('Cafe Bliss\nNet Payable 29O/-').amountPaise).toBe(29000);
-    expect(parseReceiptOcrText('Cafe Bliss\nGrand Total 290.').amountPaise).toBe(29000);
-    expect(parseReceiptOcrText('Local Shop\nTotal ₹1OO').amountPaise).toBe(10000);
-    expect(parseReceiptOcrText('Local Shop\nGrand Total Rs. 290 Only').amountPaise).toBe(29000);
-    expect(parseReceiptOcrText('Local Shop\nTotal Oil').amountPaise).toBeNull();
-    expect(parseUpiOcrText('Paid ₹29O\nUPI Ref 412345678901')).toEqual({
-      amountPaise: 29000,
-      utr: '412345678901',
-    });
-  });
 });

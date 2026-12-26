@@ -23,18 +23,6 @@ export interface AttemptGate {
   readonly pending: boolean;
 }
 
-const AUTH_CALLBACK_PATTERNS = /(?:^|\/)(?:oauth-native-callback|sso-callback|__clerk)(?:\/|\?|$)|[?&](?:created_session_id|rotating_token_nonce)=/i;
-
-/**
- * Maps external OAuth/browser return URLs back to real app screens so Expo Router never flashes
- * "Screen not found" while the provider finishes activating the session.
- */
-export function resolveIncomingPath(path: string, driveReturnPath: string): string {
-  if (path.includes(driveReturnPath)) return '/backup';
-  if (AUTH_CALLBACK_PATTERNS.test(path)) return '/sign-in';
-  return path;
-}
-
 /** Tracks one active sign-in attempt, preventing double submission and ignoring stale completions. */
 export function createAttemptGate(): AttemptGate {
   let activeId: number | null = null;

@@ -18,7 +18,7 @@ import * as svc from "@/lib/paisa/services";
 import { act, actWith, useDb, useSampleMode } from "@/lib/paisa/store";
 import { parseIsoDate, todayIso } from "@/lib/paisa/utils/date";
 import type { VoiceContext } from "@/lib/paisa/voice/context";
-import { readSpokenMany, spokenIsComplete, spokenToInput, spokenTotalPaise, type Spoken } from "@/lib/paisa/voice/spoken";
+import { readSpoken, spokenIsComplete, spokenToInput } from "@/lib/paisa/voice/spoken";
 import { useSpeechRecognitionEvent } from "@/lib/speech";
 import { useThemeColors } from "@/lib/theme";
 
@@ -42,10 +42,9 @@ function Line({ label, value, children }: { label: string; value?: string | null
 }
 
 /**
- * Speak one or more expenses. Words appear as they are heard and the draft card(s) fill in live:
- * saying "I spent 100 on petrol and 250 on lunch split between Rohan and Priya" creates two reviewable
- * drafts. Nothing saves until the person slides to confirm or edits a card first.
- * Speech runs on the phone itself, so audio never leaves the phone.
+ * Speak an expense. The words appear as they are heard and the draft under them fills in at the same moment:
+ * amount, what it was, who paid, who shares it. Nothing is saved until the person slides to add it or edits it first.
+ * The speech is turned into text by the phone itself, so it works without a server and the audio never leaves the phone.
  */
 export default function VoiceExpense() {
   const { groupId } = useLocalSearchParams<{ groupId?: string }>();
@@ -59,12 +58,10 @@ export default function VoiceExpense() {
   const [level, setLevel] = useState(0);
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [removedIndices, setRemovedIndices] = useState<number[]>([]);
   const demoTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const dictation = useDictation((heard) => {
     setText(heard);
-    setRemovedIndices([]);
     setError(null);
   });
   // The phone reports loudness from -2 (quiet) to 10.
@@ -75,13 +72,12 @@ export default function VoiceExpense() {
   }, []);
 
   // Rules run synchronously and always win on amounts, people and group.
-  const allSpoken = text.trim() ? readSpokenMany(db, text, today, groupId ?? null) : [];
-  const isMulti = allSpoken.length > 1;
-  const spoken = allSpoken.length === 1 ? allSpoken[0] : null;
+  const spoken = text.trim() ? readSpoken(db, text, today, groupId ?? null) : null;
   const group = svc.activeGroups(db).find((g) => g.id === spoken?.groupId);
   const members = spoken?.groupId ? svc.groupMembers(db, spoken.groupId) : [];
 
-  // Optional on-device model refines single-expense gaps after the person finishes speaking.
+  // If the AI model is on this phone it may fill in what the rules left empty (never the amount, never the people),
+  // once the person has stopped speaking, and only for the sentence it was asked about.
   const modelStatus = useModelStatus();
   const generate = modelGenerate(modelStatus);
   const modelReady = generate !== null;
@@ -97,47 +93,40 @@ export default function VoiceExpense() {
     return () => {
       current = false;
     };
+    // Re-run only when the sentence or readiness changes; the draft and its context are derived from it.
+    // modelReady avoids re-firing on the fresh closure returned by modelGenerate each render.
   }, [text, canRefine, modelReady]);
-
   const heard = spoken ? { ...spoken, draft: refined && refined.text === text ? { ...refined.draft, rawText: spoken.draft.rawText } : spoken.draft } : null;
   const draft = heard?.draft ?? null;
-  const visibleMulti = isMulti
-    ? allSpoken.map((item, index) => ({ item, index })).filter(({ index }) => !removedIndices.includes(index))
-    : [];
-  const activeMultiItems = visibleMulti.map(({ item }) => item);
 
   const category = svc.categories(db).find((cat) => cat.id === draft?.categoryId);
   const payer = members.find((m) => m.id === draft?.payerPersonId);
   const sharing = heard && heard.participants.length > 0 ? members.filter((m) => heard.participants.includes(m.id)) : members;
   const date = draft?.date ?? today;
-  const formatDateLabel = (iso: string) =>
-    iso === today ? "Today" : parseIsoDate(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-  const dateLabel = formatDateLabel(date);
+  const dateLabel = date === today ? "Today" : parseIsoDate(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   const nameOf = (id: string) => db.people.find((p) => p.id === id)?.name ?? "Someone";
-  const whatOf = (item: Spoken) => (item.draft.description && item.draft.description !== "Expense" ? item.draft.description : null);
-  const what = heard ? whatOf(heard) : null;
-  const ready = !listening && (heard !== null || activeMultiItems.length > 0);
-  const complete = isMulti
-    ? activeMultiItems.length > 0 && activeMultiItems.every((item) => spokenIsComplete(item))
-    : heard !== null && spokenIsComplete(heard);
+  const what = draft?.description && draft.description !== "Expense" ? draft.description : null;
+  const ready = !listening && heard !== null;
+  const complete = heard !== null && spokenIsComplete(heard);
 
   const start = () => {
     tick();
     setText("");
-    setRemovedIndices([]);
     setRefined(null);
     setError(null);
     void dictation.start();
   };
+  // The made-up book for store screenshots stands in for the installed app, where the microphone is ready.
   const sample = useSampleMode();
   const toggle = () => (dictation.listening ? dictation.stop() : start());
 
+  // Where the microphone can't be used (the preview, or a phone without its speech pack), the same screen can be
+  // watched filling in from a sentence written out word by word.
   const playExample = () => {
     const friends = svc.people(db).filter((p) => !p.isMe).slice(0, 2).map((p) => p.name.trim().split(/\s+/)[0]);
     const words = (friends.length === 2 ? `I paid 1200 for dinner yesterday and this should be divided between ${friends[0]} and ${friends[1]}` : "I paid 250 for groceries today").split(" ");
     if (demoTimer.current) clearInterval(demoTimer.current);
     setText("");
-    setRemovedIndices([]);
     setRefined(null);
     setError(null);
     setDemo(true);
@@ -154,61 +143,7 @@ export default function VoiceExpense() {
     }, 240);
   };
 
-  const openEdit = (item: Spoken) => {
-    if (!item.groupId) return;
-    const d = item.draft;
-    router.replace({
-      pathname: "/expense/edit",
-      params: {
-        review: "voice",
-        groupId: item.groupId,
-        amount: d.amountPaise != null ? String(d.amountPaise) : "",
-        description: whatOf(item) ?? "",
-        payer: d.payerPersonId ?? "",
-        date: d.date ?? today,
-        splitType: "equal",
-        included: item.participants.join(","),
-        categoryId: d.categoryId ?? "",
-        accountId: d.accountId ?? "",
-      },
-    });
-  };
-
   const save = () => {
-    if (isMulti) {
-      if (activeMultiItems.length === 0) return;
-      try {
-        const { result: created } = actWith((current) => {
-          let nextDb = current;
-          const ids: string[] = [];
-          for (const item of activeMultiItems) {
-            const out = svc.createExpense(nextDb, spokenToInput(nextDb, item, today));
-            nextDb = out.db;
-            ids.push(out.expense.id);
-          }
-          return { db: nextDb, result: ids };
-        });
-        const total = spokenTotalPaise(activeMultiItems);
-        success();
-        toast.show({
-          message: `${created.length} expenses saved, ${money(total)}`,
-          action: {
-            label: "Undo",
-            onPress: () =>
-              act((current) => {
-                let nextDb = current;
-                for (const id of created) nextDb = svc.deleteExpense(nextDb, id);
-                return nextDb;
-              }),
-          },
-        });
-        router.back();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "That could not be saved");
-      }
-      return;
-    }
-
     if (!heard) return;
     try {
       const { expense } = actWith((current) => svc.createExpense(current, spokenToInput(current, heard, today)));
@@ -223,99 +158,51 @@ export default function VoiceExpense() {
     }
   };
 
-  const renderMultiCards = () => {
-    const total = spokenTotalPaise(activeMultiItems);
-    return (
-      <View className="mx-margin mt-inset gap-item">
-        <View className="flex-row items-center justify-between">
-          <Text mono className="text-[28px] font-bold leading-[34px] text-foreground">{money(total)}</Text>
-          <Pill label={activeMultiItems.length === 1 ? "1 draft" : `${activeMultiItems.length} drafts`} kind="gold" />
-        </View>
-        {visibleMulti.map(({ item, index }) => {
-          const itemGroup = svc.activeGroups(db).find((g) => g.id === item.groupId);
-          const itemMembers = item.groupId ? svc.groupMembers(db, item.groupId) : [];
-          const itemCategory = svc.categories(db).find((cat) => cat.id === item.draft.categoryId);
-          const itemSharing = item.participants.length > 0 ? itemMembers.filter((m) => item.participants.includes(m.id)) : itemMembers;
-          const itemLabel = whatOf(item) ?? itemCategory?.name ?? "Expense";
-          const splitText = itemMembers.length > 1
-            ? itemSharing.map((m) => (m.isMe ? "You" : m.name.trim().split(/\s+/)[0])).join(", ")
-            : "Just you";
-          const hasIssue = !spokenIsComplete(item);
-          return (
-            <View
-              key={`${index}-${item.draft.rawText}`}
-              className={hasIssue ? "gap-stack rounded-card border border-destructive/50 bg-card px-inset py-item" : "gap-stack rounded-card border border-gold/40 bg-card px-inset py-item"}
-            >
-              <View className="flex-row items-start justify-between gap-item">
-                <View className="flex-1">
-                  <Text raw className="text-[17px] font-semibold leading-[22px] text-foreground">{itemLabel}</Text>
-                  <Text raw className="text-[13px] leading-[18px] text-muted-foreground">
-                    {`${itemCategory ? `${itemCategory.emoji} ${itemCategory.name} · ` : ""}${itemGroup ? itemGroup.name : "No group"} · ${formatDateLabel(item.draft.date ?? today)}`}
-                  </Text>
-                  <Text raw className="text-[13px] leading-[18px] text-muted-foreground">{splitText}</Text>
-                </View>
-                <Text mono raw className="text-[20px] font-bold text-foreground">
-                  {item.draft.amountPaise ? money(item.draft.amountPaise) : "—"}
-                </Text>
-              </View>
-              {item.unknown.length > 0 ? (
-                <Text className="text-[13px] leading-[18px] text-destructive">
-                  {`${item.unknown.join(", ")} ${item.unknown.length === 1 ? "isn't" : "aren't"} in your book.`}
-                </Text>
-              ) : null}
-              <View className="flex-row items-center gap-stack">
-                <Button variant="tinted" className="min-h-[44px] flex-1" onPress={() => openEdit(item)}>
-                  Edit details
-                </Button>
-                <Button variant="ghost" className="min-h-[44px]" onPress={() => setRemovedIndices((prev) => [...prev, index])}>
-                  Remove
-                </Button>
-              </View>
-            </View>
-          );
-        })}
-      </View>
-    );
+  const edit = () => {
+    if (!heard?.groupId || !draft) return;
+    router.replace({
+      pathname: "/expense/edit",
+      params: {
+        review: "voice", groupId: heard.groupId, amount: draft.amountPaise != null ? String(draft.amountPaise) : "", description: what ?? "",
+        payer: draft.payerPersonId ?? "", date, splitType: "equal", included: heard.participants.join(","), categoryId: draft.categoryId ?? "", accountId: draft.accountId ?? "",
+      },
+    });
   };
 
   return (
     <ScrollView className="bg-background" contentContainerStyle={{ ...readable, flexGrow: 1, paddingTop: 12, paddingBottom: insets.bottom + 24 }}>
       <View className="gap-stack px-margin">
-        <Kicker>{listening ? "Listening" : heard || isMulti ? "You said" : "Say it the way you'd tell a friend"}</Kicker>
+        <Kicker>{listening ? "Listening" : heard ? "You said" : "Say it the way you'd tell a friend"}</Kicker>
         <Text raw={!!text} accessibilityLiveRegion="polite" className={text ? "min-h-[56px] text-[22px] font-semibold leading-[28px] text-foreground" : "min-h-[56px] text-[17px] leading-[24px] text-muted-foreground"}>
-          {text || '"I spent 100 on petrol and 250 on lunch, divide it between Rohan and Priya"'}
+          {text || '"I paid 1200 for dinner, divide it between Rohan and Priya"'}
         </Text>
       </View>
 
-      {isMulti ? (
-        renderMultiCards()
-      ) : (
-        <View className={heard ? "mx-margin mt-inset rounded-card border border-gold/40 bg-card px-inset pb-stack pt-item" : "mx-margin mt-inset rounded-card border border-border bg-card px-inset pb-stack pt-item"}>
-          <View className="flex-row items-center justify-between pb-stack">
-            <Text mono className={draft?.amountPaise ? "text-[34px] font-bold leading-[41px] text-foreground" : "text-[34px] font-bold leading-[41px] text-muted-foreground"}>
-              {draft?.amountPaise ? money(draft.amountPaise) : money(0)}
-            </Text>
-            {heard ? <Pill label="AI draft" kind="gold" /> : null}
-          </View>
-          <Line label="What" value={what} />
-          <Line label="Category" value={category ? `${category.emoji} ${category.name}` : null} />
-          <Line label="Paid by" value={heard ? (payer && !payer.isMe ? payer.name : "You") : null} />
-          <Line label="Split between">
-            {heard && members.length > 1 ? (
-              sharing.map((person) => (
-                <View key={person.id} className="flex-row items-center gap-inline">
-                  <Avatar person={person} size={24} />
-                  <Text raw={!person.isMe} className="text-[15px] leading-[20px] text-foreground">{person.isMe ? "You" : person.name.trim().split(/\s+/)[0]}</Text>
-                </View>
-              ))
-            ) : (
-              <Text className={heard ? "flex-1 text-[17px] leading-[22px] text-foreground" : "flex-1 text-[17px] leading-[22px] text-muted-foreground"}>{heard ? "Just you" : "—"}</Text>
-            )}
-          </Line>
-          <Line label="Group" value={heard && group ? `${group.emoji ? `${group.emoji} ` : ""}${group.name}` : null} />
-          <Line label="Date" value={heard ? dateLabel : null} />
+      <View className={heard ? "mx-margin mt-inset rounded-card border border-gold/40 bg-card px-inset pb-stack pt-item" : "mx-margin mt-inset rounded-card border border-border bg-card px-inset pb-stack pt-item"}>
+        <View className="flex-row items-center justify-between pb-stack">
+          <Text mono className={draft?.amountPaise ? "text-[34px] font-bold leading-[41px] text-foreground" : "text-[34px] font-bold leading-[41px] text-muted-foreground"}>
+            {draft?.amountPaise ? money(draft.amountPaise) : money(0)}
+          </Text>
+          {heard ? <Pill label="AI draft" kind="gold" /> : null}
         </View>
-      )}
+        <Line label="What" value={what} />
+        <Line label="Category" value={category ? `${category.emoji} ${category.name}` : null} />
+        <Line label="Paid by" value={heard ? (payer && !payer.isMe ? payer.name : "You") : null} />
+        <Line label="Split between">
+          {heard && members.length > 1 ? (
+            sharing.map((person) => (
+              <View key={person.id} className="flex-row items-center gap-inline">
+                <Avatar person={person} size={24} />
+                <Text raw={!person.isMe} className="text-[15px] leading-[20px] text-foreground">{person.isMe ? "You" : person.name.trim().split(/\s+/)[0]}</Text>
+              </View>
+            ))
+          ) : (
+            <Text className={heard ? "flex-1 text-[17px] leading-[22px] text-foreground" : "flex-1 text-[17px] leading-[22px] text-muted-foreground"}>{heard ? "Just you" : "—"}</Text>
+          )}
+        </Line>
+        <Line label="Group" value={heard && group ? `${group.emoji ? `${group.emoji} ` : ""}${group.name}` : null} />
+        <Line label="Date" value={heard ? dateLabel : null} />
+      </View>
 
       {heard && heard.unknown.length > 0 ? (
         <Text className="px-margin pt-item text-[15px] leading-[20px] text-destructive">
@@ -336,28 +223,20 @@ export default function VoiceExpense() {
       ) : null}
 
       <View className="flex-1 justify-end pt-margin">
+        {/* The listening sheet: a drawer on the bottom edge, with the level drawn in gold bars. */}
         <View className="items-center gap-inset rounded-t-hero border-x border-t border-border-strong bg-elevated px-margin pb-margin pt-margin">
           {ready ? (
             <View className="gap-item self-stretch">
               {complete ? (
-                <SlideToConfirm
-                  label={isMulti && activeMultiItems.length > 1 ? `Slide to add ${activeMultiItems.length} expenses` : "Slide to add expense"}
-                  onConfirm={save}
-                />
+                <SlideToConfirm label="Slide to add expense" onConfirm={save} />
               ) : (
                 <Text className="text-center text-[15px] leading-[20px] text-muted-foreground">
-                  {isMulti
-                    ? "Fix or remove any incomplete draft above before saving all."
-                    : draft?.amountPaise
-                      ? "Fix the names on the next screen, then save."
-                      : "I didn't catch an amount. Add it on the next screen, or say it again."}
+                  {draft?.amountPaise ? "Fix the names on the next screen, then save." : "I didn't catch an amount. Add it on the next screen, or say it again."}
                 </Text>
               )}
-              {!isMulti && heard ? (
-                <Button variant={complete ? "tinted" : "default"} className="min-h-[52px]" onPress={() => openEdit(heard)}>
-                  Edit details
-                </Button>
-              ) : null}
+              <Button variant={complete ? "tinted" : "default"} className="min-h-[52px]" onPress={edit}>
+                Edit details
+              </Button>
               <Button variant="ghost" onPress={dictation.available ? start : playExample}>
                 {dictation.available || sample ? "Speak again" : "Play the example again"}
               </Button>
@@ -383,7 +262,7 @@ export default function VoiceExpense() {
                     </View>
                   </Pressable>
                   <Text className="text-center text-[15px] leading-[20px] text-muted-foreground">
-                    {dictation.listening ? "Listening. Tap to finish, or just stop talking." : "Tap and say one or more expenses, what for, and who shares them."}
+                    {dictation.listening ? "Listening. Tap to finish, or just stop talking." : "Tap and say what you paid, what for, and who shares it."}
                   </Text>
                 </>
               ) : (

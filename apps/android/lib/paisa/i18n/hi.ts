@@ -218,9 +218,6 @@ export const HI: Dictionary = {
       'यह बैकअप क्लाउड स्टोरेज के लिए बहुत बड़ा है। इसकी जगह लोकल बैकअप फ़ाइल या Google Drive इस्तेमाल करें।',
     'That cloud backup failed an integrity check. Nothing on your phone was changed.':
       'इस क्लाउड बैकअप की जाँच पूरी नहीं हुई। आपके फ़ोन पर कुछ नहीं बदला गया।',
-    'Remove': 'हटाएँ',
-    'Fix or remove any incomplete draft above before saving all.': 'सब सेव करने से पहले ऊपर के किसी अधूरे ड्राफ़्ट को ठीक करें या हटाएँ।',
-    'Tap and say one or more expenses, what for, and who shares them.': 'टैप करें और एक या ज़्यादा खर्च, किस चीज़ के लिए और किसके साथ बाँटना है वह बोलें।',
     'Not available': 'उपलब्ध नहीं', 'On this phone': 'इस फ़ोन में', Downloading: 'डाउनलोड हो रहा है', 'Not downloaded': 'डाउनलोड नहीं हुआ',
     'Paisa is locked': 'Paisa लॉक है', Unlock: 'खोलें',
 

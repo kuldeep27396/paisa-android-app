@@ -3,7 +3,7 @@ import { emptyDb, type Db } from "../../db";
 import * as svc from "../../services";
 import { refineDraft } from "../../ai/extract";
 import type { VoiceContext } from "../context";
-import { readSpoken, readSpokenMany, splitSpokenClauses, spokenIsComplete, spokenToInput, spokenTotalPaise } from "../spoken";
+import { readSpoken, spokenIsComplete, spokenToInput } from "../spoken";
 
 const TODAY = "2026-12-24";
 
@@ -146,39 +146,5 @@ describe("a spoken split", () => {
     );
     expect(gapFilled.date).toBe("2026-12-22");
     expect(spokenToInput(b.db, { ...noDate, draft: gapFilled }, TODAY).date).toBe("2026-12-22");
-  });
-});
-
-describe("multiple expenses in one voice sentence", () => {
-  it("splits multiple amount clauses without falsely splitting single expenses or participant lists", () => {
-    expect(splitSpokenClauses("I paid 1200 for dinner yesterday and this should be divided between Rohan and Priya")).toHaveLength(1);
-    expect(splitSpokenClauses("250 for bread and milk")).toHaveLength(1);
-    expect(splitSpokenClauses("I have spent 100 in petrol and 250 in lunch and 80 in coffee")).toEqual([
-      "I have spent 100 in petrol",
-      "250 in lunch",
-      "80 in coffee",
-    ]);
-  });
-
-  it("parses multiple expenses, applies shared trailing split/date, and keeps per-clause splits separate", () => {
-    const b = book();
-    const shared = readSpokenMany(b.db, "I spent 100 on petrol and 250 on lunch split between Rohan and Priya", TODAY);
-    expect(shared).toHaveLength(2);
-    expect(shared[0].draft.amountPaise).toBe(10_000);
-    expect(shared[1].draft.amountPaise).toBe(25_000);
-    expect(shared[0].participants).toEqual([b.rohan, b.priya]);
-    expect(shared[1].participants).toEqual([b.rohan, b.priya]);
-    expect(spokenTotalPaise(shared)).toBe(35_000);
-    expect(shared.every((item) => spokenIsComplete(item))).toBe(true);
-
-    const distinct = readSpokenMany(b.db, "100 petrol with Rohan and 250 lunch with Priya", TODAY);
-    expect(distinct).toHaveLength(2);
-    expect(distinct[0].participants).toEqual([b.meId, b.rohan]);
-    expect(distinct[1].participants).toEqual([b.meId, b.priya]);
-
-    const hinglish = readSpokenMany(b.db, "100 ka petrol aur 200 ka khana", TODAY);
-    expect(hinglish).toHaveLength(2);
-    expect(hinglish[0].draft.amountPaise).toBe(10_000);
-    expect(hinglish[1].draft.amountPaise).toBe(20_000);
   });
 });
