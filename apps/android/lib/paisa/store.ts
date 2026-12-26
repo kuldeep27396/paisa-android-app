@@ -333,26 +333,27 @@ export function setSampleMode(on: boolean): void {
   emit();
 }
 
-/** Applies one change. A rule that says no throws, and nothing is saved. */
-export function act(change: (current: Db) => Db): void {
+/** Applies one change. A rule that says no throws, and nothing is saved. Returns false when the open book cannot be written, so nothing was saved. */
+export function act(change: (current: Db) => Db): boolean {
   if (sample) {
     sample = change(sample);
     emit();
-    return;
+    return true;
   }
-  if (!canWriteOwner(activeOwner)) return;
+  if (!canWriteOwner(activeOwner)) return false;
   const next = change(db);
-  if (next === db) return;
+  if (next === db) return true;
   db = next;
   cache.set(activeOwner, db);
   emit();
   persist(activeOwner, db);
+  return true;
 }
 
-/** Like `act`, for changes that also hand something back (the new expense, the new person). */
+/** Like `act`, for changes that also hand something back (the new expense, the new person). Throws instead of reporting a save that was never written. */
 export function actWith<T>(change: (current: Db) => { db: Db } & T): T {
   const result = change(getDb());
-  act(() => result.db);
+  if (!act(() => result.db)) throw new Error('Your records could not be saved just now. Try again.');
   return result;
 }
 
