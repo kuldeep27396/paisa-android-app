@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -11,8 +12,10 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import DbSession, commit_isolated
 from .models import RateHit, RefreshToken, User
+from .observability import log_event, set_user_id
 
 _hasher = PasswordHasher()
+_auth_log = logging.getLogger("paisa.auth")
 ALGORITHM = "HS256"
 
 
@@ -88,6 +91,8 @@ def rate_hit(_db: Session | None, key: str, action: str, limit: int, window_seco
         return True
 
     if not commit_isolated(_record):
+        scope = "global" if key in ("all", "global") else "actor"
+        log_event(_auth_log, logging.WARNING, "rate_limit.hit", action=action, scope=scope, limit=limit, window_s=window_seconds)
         raise HTTPException(status_code=429, detail="Too many tries. Wait a while and try again.")
 
 
@@ -99,15 +104,26 @@ def _bearer(authorization: str | None) -> str | None:
 
 def current_user(db: DbSession, authorization: str | None = Header(default=None)) -> User:
     token = _bearer(authorization)
-    user_id = read_token(token, "access") if token else None
-    user = db.get(User, user_id) if user_id else None
+    if not token:
+        log_event(_auth_log, logging.INFO, "auth.denied", reason="missing_token")
+        raise HTTPException(status_code=401, detail="Sign in again to continue.")
+    user_id = read_token(token, "access")
+    if not user_id:
+        log_event(_auth_log, logging.INFO, "auth.denied", reason="invalid_token")
+        raise HTTPException(status_code=401, detail="Sign in again to continue.")
+    user = db.get(User, user_id)
     if user is None:
+        log_event(_auth_log, logging.INFO, "auth.denied", reason="user_not_found")
         # The app renews its access token on exactly this answer.
         raise HTTPException(status_code=401, detail="Sign in again to continue.")
+    set_user_id(user.id)
     return user
 
 
 def optional_user(db: DbSession, authorization: str | None = Header(default=None)) -> User | None:
     token = _bearer(authorization)
     user_id = read_token(token, "access") if token else None
-    return db.get(User, user_id) if user_id else None
+    user = db.get(User, user_id) if user_id else None
+    if user is not None:
+        set_user_id(user.id)
+    return user

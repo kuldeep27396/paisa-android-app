@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -11,12 +12,14 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import DbSession, next_seq
 from ..models import CardBillReview, DeletionRequest, Expense, Friendship, Group, GroupMember, IdempotentAnswer, Invite, Person, RefreshToken, Report, Settlement, User
+from ..observability import log_event
 from ..security import current_user, rate_hit, read_token
 from ..shapes import lookup_out, user_out
 from ..sync import DELETED_USER, Book, user_key, visible_groups
 from .backups import queue_owner_backup_deletion
 
 router = APIRouter(prefix="/api/v1", tags=["users"])
+log = logging.getLogger("paisa.users")
 
 USERNAME = re.compile(r"^[a-z0-9_]{3,30}$")
 UPI = re.compile(r"^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$")
@@ -87,8 +90,10 @@ def lookup(db: DbSession, q: str = Query(min_length=1, max_length=320), user: Us
 @router.post("/users/me/accept-terms")
 def accept_terms(user: User = Depends(current_user)):
     """Records that this person has accepted the terms. Safe to send again; the first acceptance stands."""
-    if user.terms_accepted_at is None:
+    first = user.terms_accepted_at is None
+    if first:
         user.terms_accepted_at = datetime.now(timezone.utc)
+    log_event(log, logging.INFO, "account.terms_accepted", first_time=first)
     return user_out(user)
 
 
@@ -186,8 +191,10 @@ def delete_account(db: Session, user: User) -> None:
 @router.delete("/users/me", status_code=204)
 def delete_me(db: DbSession, x_reauth_token: str | None = Header(default=None), user: User = Depends(current_user)):
     if not x_reauth_token or read_token(x_reauth_token, "reauth") != user.id:
+        log_event(log, logging.WARNING, "account.delete_denied", reason="missing_or_invalid_reauth")
         raise HTTPException(400, "Confirm it is you first, then try again.")
     delete_account(db, user)
+    log_event(log, logging.INFO, "account.deleted", via="self")
     return Response(status_code=204)
 
 
@@ -207,9 +214,12 @@ def request_deletion(body: DeletionIn, db: DbSession):
     settings = get_settings()
     recent = db.query(DeletionRequest).filter(DeletionRequest.email == email, DeletionRequest.created_at > hour_ago).count()
     if recent >= settings.deletion_requests_per_hour:
+        log_event(log, logging.WARNING, "account.deletion_requested", outcome="address_capped")
         raise HTTPException(429, "Too many requests for this address. Wait a while, or sign in and delete the account in the app.")
     global_recent = db.query(DeletionRequest).filter(DeletionRequest.created_at > hour_ago).count()
     if global_recent >= settings.deletion_requests_global_per_hour:
+        log_event(log, logging.WARNING, "account.deletion_requested", outcome="global_capped")
         raise HTTPException(429, "Too many deletion requests right now. Please try again later.")
     db.add(DeletionRequest(email=email, username=(body.username or "").strip()[:60] or None, reason=(body.reason or "").strip()[:2000] or None))
+    log_event(log, logging.INFO, "account.deletion_requested", outcome="recorded")
     return {"received": True}

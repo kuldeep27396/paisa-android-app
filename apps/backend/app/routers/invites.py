@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -9,12 +10,14 @@ from ..config import get_settings
 from ..db import DbSession, next_seq
 from ..idempotency import Once
 from ..models import Group, GroupMember, Invite, Person, User
+from ..observability import log_event
 from ..security import current_user, optional_user, rate_hit, require_terms
 from ..shapes import friend_out
 from ..sync import group_access, relink, touch_group_records, user_key
 from .friends import between, make_friends
 
 router = APIRouter(prefix="/api/v1/invites", tags=["invites"])
+log = logging.getLogger("paisa.invites")
 
 
 class InviteIn(BaseModel):
@@ -68,6 +71,7 @@ def create(body: InviteIn, db: DbSession, once: Once = Depends(), user: User = D
         group_id = group.id
     invite = Invite(token=secrets.token_urlsafe(18), kind=body.kind, inviter_id=user.id, group_id=group_id, expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().invite_days))
     db.add(invite)
+    log_event(log, logging.INFO, "invite.created", kind=invite.kind, group_id=group_id)
     return once.remember(db, user.id, "invite", {"token": invite.token, "kind": invite.kind, "group_id": invite.group_id, "expires_at": _iso(invite.expires_at)}, body.model_dump())
 
 
@@ -127,4 +131,5 @@ def claim(token: str, body: ClaimIn, db: DbSession, once: Once = Depends(), user
             seq = next_seq(db)
             group.seq = seq
             touch_group_records(db, group.id, seq)
+    log_event(log, logging.INFO, "invite.claimed", kind=invite.kind, group_id=invite.group_id, claimed_guest=claimed is not None)
     return once.remember(db, user.id, f"claim:{token}", {"friend": friend_out(inviter), "group_id": invite.group_id, "claimed_guest_id": claimed}, body.model_dump())

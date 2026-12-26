@@ -6,6 +6,7 @@ app. Fulfilling a deletion request reuses the same rules as deleting from inside
 only done after the owner has confirmed, outside this API, that the requester owns the account
 (see docs/beta-operations.md).
 """
+import logging
 import secrets
 from datetime import datetime, timezone
 
@@ -16,16 +17,19 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import DbSession
 from ..models import DeletionRequest, Report, User
+from ..observability import log_event
 from ..ops import run_cleanup
 from .friends import set_blocked
 from .users import delete_account
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+log = logging.getLogger("paisa.admin")
 
 
 def owner_only(x_admin_token: str | None = Header(default=None)) -> None:
     configured = get_settings().admin_token
     if not configured or not x_admin_token or not secrets.compare_digest(x_admin_token, configured):
+        log_event(log, logging.WARNING, "admin.denied", configured=bool(configured))
         raise HTTPException(404, "That could not be found.")
 
 
@@ -61,6 +65,7 @@ def fulfill_deletion(request_id: str, db: DbSession, _: None = Depends(owner_onl
     row.status = "fulfilled"
     row.fulfilled_at = datetime.now(timezone.utc)
     row.handled_user_id = handled_id
+    log_event(log, logging.INFO, "admin.deletion.fulfilled", deletion_id=row.id, handled_user_id=handled_id)
     return deletion_out(row)
 
 
@@ -72,6 +77,7 @@ def reject_deletion(request_id: str, db: DbSession, _: None = Depends(owner_only
     if row.status != "pending":
         raise HTTPException(409, "That request has already been handled.")
     row.status = "rejected"
+    log_event(log, logging.INFO, "admin.deletion.rejected", deletion_id=row.id)
     return deletion_out(row)
 
 
@@ -106,6 +112,7 @@ def resolve_report(report_id: str, body: ResolveIn, db: DbSession, _: None = Dep
         if target is not None and reporter is not None:
             set_blocked(db, reporter, target)
     row.status = body.action
+    log_event(log, logging.INFO, "admin.report.resolved", report_id=row.id, action=body.action)
     return report_out(row)
 
 

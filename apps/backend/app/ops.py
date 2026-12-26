@@ -4,6 +4,7 @@ Run on a schedule (e.g. cron) rather than relying solely on server startup:
   python -m app.ops cleanup
 """
 import json
+import logging
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -11,6 +12,7 @@ from sqlalchemy import func
 
 from .backup_storage import get_backup_storage
 from .db import SessionLocal
+from .observability import log_event
 from .models import (
     AiRead,
     BackupCleanup,
@@ -64,10 +66,19 @@ def run_cleanup(retry_storage: bool = True) -> dict:
                         item.attempts += 1
                         item.last_error = str(error)[:200]
                         item.updated_at = moment
+                        log_event(logging.getLogger("paisa.ops"), logging.WARNING, "ops.cleanup_storage_error", exc_type=error.__class__.__name__)
                 db.commit()
 
     with SessionLocal() as db:
         backlog = db.query(func.count(BackupCleanup.id)).scalar() or 0
+    log_event(
+        logging.getLogger("paisa.ops"),
+        logging.INFO,
+        "ops.cleanup",
+        removed=removed,
+        backup_objects_cleaned=storage_cleaned,
+        backup_cleanup_backlog=int(backlog),
+    )
     return {
         "ok": True,
         "ran_at": moment.isoformat(),

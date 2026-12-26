@@ -1,4 +1,6 @@
 import json
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,9 +14,11 @@ from ..ai import RECEIPT_PROMPT, SCREENSHOT_PROMPT, Reader, get_reader, reading_
 from ..config import get_settings
 from ..db import DbSession, commit_isolated
 from ..models import AiRead, CardSuggestion, User
+from ..observability import log_event
 from ..security import current_user
 
 router = APIRouter(prefix="/api/v1", tags=["reading"])
+log = logging.getLogger("paisa.ai")
 CARD_OFFERS = json.loads((Path(__file__).resolve().parent.parent / "data" / "card_offers.json").read_text())
 _inference_slots = anyio.Semaphore(2)
 
@@ -49,6 +53,7 @@ def _count_read(user: User) -> None:
         return True
 
     if not commit_isolated(_record):
+        log_event(log, logging.WARNING, "ai.rate_limited", limit=settings.ai_reads_per_hour)
         raise HTTPException(429, "You have read a lot of photos this hour. Wait a while, or type it in by hand.")
 
 
@@ -64,8 +69,14 @@ async def parse_receipt(image: UploadFile = File(...), group_id: str = Form(defa
     """Returns a draft for the person to check. Nothing is saved here, and the photo is dropped when this returns."""
     data = await _picture(image)
     _count_read(user)
-    async with _inference_slots:
-        raw = await anyio.to_thread.run_sync(reader, RECEIPT_PROMPT, data)
+    started = time.monotonic()
+    try:
+        async with _inference_slots:
+            raw = await anyio.to_thread.run_sync(reader, RECEIPT_PROMPT, data)
+    except Exception as error:
+        log_event(log, logging.ERROR, "ai.read", kind="receipt", size_bytes=len(data), duration_ms=round((time.monotonic() - started) * 1000, 1), outcome="error", exc_type=error.__class__.__name__)
+        raise
+    log_event(log, logging.INFO, "ai.read", kind="receipt", size_bytes=len(data), duration_ms=round((time.monotonic() - started) * 1000, 1), outcome="ok")
     return receipt_draft(raw, group_id or None)
 
 
@@ -73,8 +84,14 @@ async def parse_receipt(image: UploadFile = File(...), group_id: str = Form(defa
 async def parse_upi_screenshot(image: UploadFile = File(...), user: User = Depends(current_user), reader: Reader = Depends(get_reader)):
     data = await _picture(image)
     _count_read(user)
-    async with _inference_slots:
-        raw = await anyio.to_thread.run_sync(reader, SCREENSHOT_PROMPT, data)
+    started = time.monotonic()
+    try:
+        async with _inference_slots:
+            raw = await anyio.to_thread.run_sync(reader, SCREENSHOT_PROMPT, data)
+    except Exception as error:
+        log_event(log, logging.ERROR, "ai.read", kind="upi_screenshot", size_bytes=len(data), duration_ms=round((time.monotonic() - started) * 1000, 1), outcome="error", exc_type=error.__class__.__name__)
+        raise
+    log_event(log, logging.INFO, "ai.read", kind="upi_screenshot", size_bytes=len(data), duration_ms=round((time.monotonic() - started) * 1000, 1), outcome="ok")
     return screenshot_reading(raw)
 
 
@@ -103,4 +120,5 @@ def suggest_card_offer(body: CardSuggestionIn, db: DbSession, user: User = Depen
     base = round(body.base_percent, 2)
     percents = {kind: round(value, 2) for kind, value in body.percents.items() if kind in SPEND_KIND_KEYS and 0 <= value <= 100 and round(value, 2) != base}
     db.add(CardSuggestion(user_id=user.id, bank=bank, name=name, base_percent=base, percents=percents))
+    log_event(log, logging.INFO, "card_offer.suggested", rate_keys=len(percents))
     return Response(status_code=204)

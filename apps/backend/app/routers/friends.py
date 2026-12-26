@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import and_, or_
@@ -7,10 +9,12 @@ from ..config import get_settings
 from ..db import DbSession
 from ..idempotency import Once
 from ..models import Friendship, User
+from ..observability import log_event
 from ..security import current_user, rate_hit, require_terms
 from ..shapes import friend_out, lookup_out
 
 router = APIRouter(prefix="/api/v1/friends", tags=["friends"])
+log = logging.getLogger("paisa.friends")
 
 
 def between(db: Session, a: str, b: str) -> Friendship | None:
@@ -77,6 +81,7 @@ def send_request(body: RequestIn, db: DbSession, once: Once = Depends(), user: U
         db.add(row)
         db.flush()
     answer = request_out(row, user, db)
+    log_event(log, logging.INFO, "friend.request", friend_request_id=answer["id"])
     return once.remember(db, user.id, "friend-request", {"id": answer["id"], "user": answer["user"], "created_at": answer["created_at"]}, body.model_dump())
 
 
@@ -95,6 +100,7 @@ def answer_request(request_id: str, answer: str, db: DbSession, user: User = Dep
     row.status = {"accept": "accepted", "decline": "declined", "block": "blocked"}[answer]
     if answer == "block":
         row.blocked_by_id = user.id
+    log_event(log, logging.INFO, "friend.answer", action=answer)
     return {"friend": friend_out(db.get(User, row.requester_id)) if answer == "accept" else None}
 
 
@@ -117,6 +123,7 @@ def block(body: RequestIn, db: DbSession, user: User = Depends(current_user)):
     if other.id == user.id:
         raise HTTPException(422, "You cannot block yourself.")
     set_blocked(db, user, other)
+    log_event(log, logging.INFO, "friend.block")
     return {"blocked": True}
 
 
@@ -130,6 +137,7 @@ def unblock(body: RequestIn, db: DbSession, user: User = Depends(current_user)):
     if row is None or row.status != "blocked" or blocker != user.id:
         raise HTTPException(404, "That person could not be found.")
     db.delete(row)
+    log_event(log, logging.INFO, "friend.unblock")
     return {"blocked": False}
 
 

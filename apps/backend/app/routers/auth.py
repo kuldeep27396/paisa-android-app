@@ -13,6 +13,7 @@ from ..config import get_settings
 from ..db import DbSession, commit_isolated
 from ..mail import Mailer, get_mailer
 from ..models import EmailVerification, LoginAttempt, PasswordReset, RefreshToken, User
+from ..observability import log_event, set_user_id
 from ..security import access_token, current_user, digest, find_refresh_token, hash_password, issue_refresh_token, password_matches, rate_hit, reauth_token
 from ..shapes import user_out
 
@@ -127,11 +128,14 @@ def signup(body: Signup, db: DbSession):
     rate_hit(db, "all", "signup", get_settings().signups_per_hour, 3600)
     email = body.email.strip().lower()
     if db.query(User).filter(User.email == email).first() is not None:
+        log_event(log, logging.INFO, "auth.signup.conflict")
         raise HTTPException(409, "An account with this email already exists. Sign in instead.")
     accepted = datetime.now(timezone.utc) if body.terms_accepted else None
     user = User(email=email, password_hash=hash_password(body.password), display_name=body.display_name.strip(), provider="email", terms_accepted_at=accepted)
     db.add(user)
     db.flush()
+    set_user_id(user.id)
+    log_event(log, logging.INFO, "auth.signup.ok", provider="email", terms_accepted=bool(accepted))
     return session_out(db, user)
 
 
@@ -145,13 +149,18 @@ def login(body: Login, db: DbSession):
     settings = get_settings()
     email = body.email.strip().lower()[:320]
     # Too many wrong passwords for this address: nobody gets in for a while, even with the right one.
-    if _recent_failures(db, email) >= settings.login_max_failures:
+    recent_failures = _recent_failures(db, email)
+    if recent_failures >= settings.login_max_failures:
+        log_event(log, logging.WARNING, "auth.login.locked", failures=recent_failures, lock_minutes=settings.login_lock_minutes)
         raise HTTPException(429, f"Too many wrong tries. Wait {settings.login_lock_minutes} minutes, or use \"Forgot password\".")
     user = db.query(User).filter(User.email == email).first()
     if user is None or not password_matches(user.password_hash, body.password):
         commit_isolated(lambda iso: iso.add(LoginAttempt(email=email)))
+        log_event(log, logging.WARNING, "auth.login.failed", reason="unknown_account" if user is None else "bad_password", failures=recent_failures + 1)
         raise HTTPException(401, "Wrong email or password.")
     db.query(LoginAttempt).filter(LoginAttempt.email == email).delete()
+    set_user_id(user.id)
+    log_event(log, logging.INFO, "auth.login.ok", cleared_failures=recent_failures)
     return session_out(db, user)
 
 
@@ -175,9 +184,9 @@ def request_password_reset(body: ResetRequest, db: DbSession, mailer: Mailer | N
             )
             try:
                 mailer(user.email, "Choose a new Paisa password", text)
-            except Exception:
+            except Exception as error:
                 # Said in the log only: the person gets the same answer either way.
-                log.exception("Could not send a password reset email")
+                log_event(log, logging.ERROR, "auth.reset.mail_failed", exc_info=True, exc_type=error.__class__.__name__)
     return Response(status_code=204)
 
 
@@ -219,8 +228,8 @@ def request_email_verification(db: DbSession, user: User = Depends(current_user)
     )
     try:
         mailer(user.email, "Confirm your Paisa email", text)
-    except Exception:
-        log.exception("Could not send an email verification")
+    except Exception as error:
+        log_event(log, logging.ERROR, "auth.verify.mail_failed", exc_info=True, exc_type=error.__class__.__name__)
     return Response(status_code=204)
 
 
@@ -242,45 +251,59 @@ def clerk_sign_in(body: ClerkIn, db: DbSession, verify: ClerkVerifier = Depends(
     try:
         claims = verify(body.token)
     except Exception as error:
+        reason = str(error)[:120] if isinstance(error, ValueError) else "token_rejected"
+        log_event(log, logging.WARNING, "auth.clerk.verify_failed", exc_type=error.__class__.__name__, reason=reason)
         raise HTTPException(401, "Sign-in did not work. Try again.") from error
     sub = str(claims["sub"])
     user = db.query(User).filter(User.clerk_id == sub).first()
+    created = False
+    linked = False
+    verified_refresh = False
     if user is None:
         try:
             profile = lookup(sub)
         except Exception as error:
+            status_code = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+            log_event(log, logging.WARNING, "auth.clerk.lookup_failed", exc_type=error.__class__.__name__, status_code=status_code)
             raise HTTPException(401, "Sign-in did not work. Try again.") from error
         email = (profile.get("email") or "").strip().lower() or None
         verified = bool(email) and bool(profile.get("email_verified"))
         existing = db.query(User).filter(User.email == email).first() if email else None
         if existing is not None:
             if existing.clerk_id is not None or not verified:
+                log_event(log, logging.WARNING, "auth.clerk.conflict", reason="already_linked" if existing.clerk_id is not None else "unverified_email")
                 raise HTTPException(401, "That email already has a Paisa account. Sign in with your email and password instead.")
             # The same person who first signed up another way: both ways in now lead to one account.
             existing.clerk_id = sub
             existing.email_verified = True
             user = existing
+            linked = True
         else:
             rate_hit(db, "all", "signup", get_settings().signups_per_hour, 3600)
             accepted = datetime.now(timezone.utc) if body.terms_accepted else None
             user = User(email=email, clerk_id=sub, display_name=(profile.get("name") or "Friend")[:120], provider="clerk", email_verified=verified, terms_accepted_at=accepted)
             db.add(user)
             db.flush()
+            created = True
     elif not user.email_verified:
         # Refresh verification only for unverified returning users; verified users stay on the fast path.
         if claims.get("email_verified"):
             user.email_verified = True
+            verified_refresh = True
         else:
             try:
                 profile = lookup(sub)
                 profile_email = (profile.get("email") or "").strip().lower() or None
                 if profile_email and profile_email == (user.email or "").lower() and profile.get("email_verified"):
                     user.email_verified = True
-            except Exception:
+                    verified_refresh = True
+            except Exception as error:
                 # Keep sign-in working if profile refresh fails temporarily.
-                pass
+                log_event(log, logging.WARNING, "auth.clerk.verify_refresh_failed", exc_type=error.__class__.__name__)
     if body.terms_accepted and user.terms_accepted_at is None:
         user.terms_accepted_at = datetime.now(timezone.utc)
+    set_user_id(user.id)
+    log_event(log, logging.INFO, "auth.clerk.ok", created=created, linked=linked, verified_refresh=verified_refresh, email_verified=bool(user.email_verified))
     return session_out(db, user)
 
 
@@ -288,9 +311,12 @@ def clerk_sign_in(body: ClerkIn, db: DbSession, verify: ClerkVerifier = Depends(
 def refresh(body: RefreshIn, db: DbSession):
     row = find_refresh_token(db, body.refresh_token)
     if row is None:
+        log_event(log, logging.INFO, "auth.refresh.denied")
         raise HTTPException(401, "Sign in again to continue.")
     # Each refresh token works once: the next one replaces it.
     row.revoked = True
+    set_user_id(row.user_id)
+    log_event(log, logging.INFO, "auth.refresh.ok")
     return {"access_token": access_token(row.user_id), "refresh_token": issue_refresh_token(db, row.user_id)}
 
 
@@ -299,6 +325,8 @@ def logout(body: LogoutIn, db: DbSession):
     row = find_refresh_token(db, body.refresh_token) if body.refresh_token else None
     if row is not None:
         row.revoked = True
+        set_user_id(row.user_id)
+    log_event(log, logging.INFO, "auth.logout.ok", refresh_revoked=row is not None)
     return Response(status_code=204)
 
 
@@ -307,14 +335,21 @@ def reauth(body: ReauthIn, user: User = Depends(current_user), clerk_verify: Cle
     # A refusal here is 400, never 401: the app reads 401 as "the access token ran out".
     if body.password is not None:
         if not password_matches(user.password_hash, body.password):
+            log_event(log, logging.WARNING, "auth.reauth.failed", method="password", reason="bad_password")
             raise HTTPException(400, "That password is not right.")
+        method = "password"
     elif body.clerk_token is not None:
         try:
             claims = clerk_verify(body.clerk_token)
         except Exception as error:
+            log_event(log, logging.WARNING, "auth.reauth.failed", method="clerk", reason="verify_failed", exc_type=error.__class__.__name__)
             raise HTTPException(400, "Could not confirm it is you. Try again.") from error
         if not user.clerk_id or str(claims.get("sub")) != user.clerk_id:
+            log_event(log, logging.WARNING, "auth.reauth.failed", method="clerk", reason="account_mismatch")
             raise HTTPException(400, "That is a different account.")
+        method = "clerk"
     else:
+        log_event(log, logging.INFO, "auth.reauth.failed", method="none", reason="missing_proof")
         raise HTTPException(400, "Enter your password to continue.")
+    log_event(log, logging.INFO, "auth.reauth.ok", method=method)
     return {"reauth_token": reauth_token(user.id)}

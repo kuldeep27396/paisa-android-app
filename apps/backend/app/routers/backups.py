@@ -22,6 +22,7 @@ from ..backup_storage import (
 from ..config import get_settings
 from ..db import DbSession, commit_isolated
 from ..models import BackupCleanup, BackupSnapshot, User, new_id
+from ..observability import log_event
 from ..security import current_user, rate_hit, require_terms
 
 router = APIRouter(prefix="/api/v1/backups", tags=["backups"])
@@ -58,7 +59,7 @@ def _try_cleanup_targets(storage: BackupStorage, targets: list[tuple[str, str | 
         except Exception as error:
             all_done = False
             msg = str(error)[:200]
-            log.warning("Deferred backup object cleanup")
+            log_event(log, logging.WARNING, "backup.cleanup_deferred", exc_type=error.__class__.__name__)
 
             def _mark_failed(iso: Session, p=path, m=msg, t=now):
                 row = iso.query(BackupCleanup).filter(BackupCleanup.object_path == p).first()
@@ -212,10 +213,13 @@ async def create_backup(
 
     action, payload = commit_isolated(_reserve)
     if action == "full":
+        log_event(log, logging.WARNING, "backup.upload.full", size_bytes=len(raw))
         raise HTTPException(507, "Cloud backup storage is full right now. Save a local backup file or use Google Drive instead.")
     if action == "conflict":
+        log_event(log, logging.WARNING, "backup.upload.conflict")
         raise HTTPException(409, "That backup request conflicts with an earlier one.")
     if action == "replay":
+        log_event(log, logging.INFO, "backup.upload.replay", size_bytes=len(raw))
         response.status_code = 200
         return payload
 
@@ -227,6 +231,7 @@ async def create_backup(
         if remote_size is None or (remote_size != 0 and remote_size != len(raw)):
             raise BackupStorageUnavailable("Backup verification failed after upload.")
     except Exception as error:
+        log_event(log, logging.ERROR, "backup.upload.failed", snapshot_id=row.id, size_bytes=len(raw), exc_type=error.__class__.__name__)
         def _fail_reservation(iso: Session):
             target = iso.get(BackupSnapshot, row.id)
             if target is not None and target.state == "pending":
@@ -266,7 +271,9 @@ async def create_backup(
     if pruned_targets:
         _try_cleanup_targets(storage, pruned_targets)
     if out is None:
+        log_event(log, logging.WARNING, "backup.upload.owner_removed", snapshot_id=row.id)
         raise HTTPException(409, "Account was removed before the backup finished.")
+    log_event(log, logging.INFO, "backup.upload.ok", snapshot_id=row.id, size_bytes=len(raw), pruned_n=len(pruned_targets))
     return out
 
 
@@ -293,12 +300,15 @@ def download_backup(
     try:
         data = storage.get(row.object_url or row.object_path)
     except BackupStorageUnavailable as error:
+        log_event(log, logging.ERROR, "backup.download.storage_error", snapshot_id=row.id, exc_type=error.__class__.__name__)
         raise HTTPException(503, "Could not download that backup right now.") from error
     if data is None:
+        log_event(log, logging.WARNING, "backup.download.missing_object", snapshot_id=row.id)
         raise HTTPException(404, "That backup could not be found.")
     if hashlib.sha256(data).hexdigest() != row.sha256:
-        log.error("Backup integrity check failed for snapshot %s", row.id)
+        log_event(log, logging.ERROR, "backup.download.integrity_failed", snapshot_id=row.id)
         raise HTTPException(502, "That cloud backup failed an integrity check. Nothing on your phone was changed.")
+    log_event(log, logging.INFO, "backup.download.ok", snapshot_id=row.id, size_bytes=len(data))
     return Response(content=data, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
@@ -321,7 +331,9 @@ def delete_backup(
     if target is None:
         raise HTTPException(404, "That backup could not be found.")
     cleaned = _try_cleanup_targets(storage, [target]) if storage.enabled else False
-    return {"deleted": True, "cleanup": "completed" if cleaned else "pending"}
+    cleanup_state = "completed" if cleaned else "pending"
+    log_event(log, logging.INFO, "backup.delete", scope="single", snapshot_id=snapshot_id, cleanup=cleanup_state)
+    return {"deleted": True, "cleanup": cleanup_state}
 
 
 @router.delete("")
@@ -335,4 +347,6 @@ def delete_all_backups(
 
     targets = commit_isolated(lambda iso: queue_owner_backup_deletion(iso, user.id, "deleted"))
     cleaned = _try_cleanup_targets(storage, targets) if (storage.enabled and targets) else (not targets)
-    return {"deleted": True, "count": len(targets), "cleanup": "completed" if cleaned else "pending"}
+    cleanup_state = "completed" if cleaned else "pending"
+    log_event(log, logging.INFO, "backup.delete", scope="all", count=len(targets), cleanup=cleanup_state)
+    return {"deleted": True, "count": len(targets), "cleanup": cleanup_state}
