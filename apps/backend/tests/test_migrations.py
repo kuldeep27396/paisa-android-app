@@ -35,8 +35,11 @@ def test_upgrade_merges_duplicate_people_and_blocks_new_live_duplicates():
 
     alembic(db_path, "upgrade", "head")
     db = sqlite3.connect(db_path)
-    rows = db.execute("SELECT id, deleted FROM people WHERE canon = 'g:creator-1' ORDER BY seq").fetchall()
-    assert rows == [("p1", 0), ("p2", 1)]
+    rows = db.execute("SELECT id, deleted, seq, revision FROM people WHERE canon = 'g:creator-1' ORDER BY id").fetchall()
+    assert rows[0] == ("p1", 0, 1, 1)
+    assert rows[1][0] == "p2" and rows[1][1] == 1
+    assert rows[1][2] > 2 and rows[1][3] == 2
+    assert db.execute("SELECT value FROM counters WHERE name = 'sync'").fetchone()[0] >= rows[1][2]
     try:
         db.execute("INSERT INTO people (id, owner_id, display_name, is_me, canon, upi_vpa, updated_at, deleted, revision, seq)"
                    " VALUES ('p3', 'user-1', 'Rohan again', 0, 'g:creator-1', NULL, '2026-12-26 01:00:00', 0, 1, 3)")
