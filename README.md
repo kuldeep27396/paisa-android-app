@@ -43,6 +43,7 @@ All screenshots use fictional data.
 - **Settling up:** open your preferred UPI app or share a QR code. Payments need confirmation.
 - **Credit card recommendations:** compare estimated rewards for groceries, dining or travel using expenses you paid for. Actual rewards depend on your card's terms and limits.
 - **Budgets:** set a category limit and compare your recorded spending across months.
+- **Salary month (upcoming, after beta.2):** choose **Settings → Month starts on** to align spending, income, budgets, card estimates and reminders with payday. Day 1 restores calendar months. The choice stays on your phone.
 - **Ask Paisa:** ask "Who owes me?" or "How much did I spend on groceries last month?" by typing or speaking — code calculates every rupee and the optional local model only rephrases verified facts.
 - **Credit card statement review (built, pending device verification):** choose a password-protected statement PDF to extract labeled totals offline on Android (manual entry stays available everywhere). PDFs and passwords never leave your phone, and bill-summary sync stays disabled in the first PDF APK.
 

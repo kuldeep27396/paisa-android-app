@@ -142,7 +142,7 @@ export default function Cards() {
             );
           }}
           ListHeaderComponent={header}
-          ListFooterComponent={<CardSavings month={`${todayIso().slice(0, 7)}-01`} />}
+          ListFooterComponent={<CardSavings month={todayIso()} />}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ ...readable, paddingTop: 12, paddingBottom: 32 }}
         />

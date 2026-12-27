@@ -27,7 +27,7 @@ export interface AppSettings {
   language: Language;
   /** Phone reminders about money friends still owe me. */
   remindOwed: boolean;
-  /** A phone note on the 1st with last month's spending. */
+  /** A phone note at 9 am when a new reporting month starts, with last month's spending. */
   monthSummary: boolean;
   /** The credit cards I say I have, as ids from the card list. Names only: never a card number. Missing until first chosen. */
   cardIds?: string[];
@@ -39,6 +39,8 @@ export interface AppSettings {
   blockedUserIds?: string[];
   /** Opt-in private sync of confirmed structured card bill summaries. Off by default. */
   cardBillSyncEnabled?: boolean;
+  /** Day the month starts on (salary day). Missing or 1 is the calendar month. Stays on this phone. */
+  monthStartDay?: number;
 }
 
 export interface Membership {

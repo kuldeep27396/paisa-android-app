@@ -57,9 +57,9 @@ export async function writeBackup(
   db: Db,
   options: { exportedAt: string; passphrase?: string; randomBytes: (count: number) => Uint8Array; iterations?: number },
 ): Promise<string> {
-  // Exclude confirmed credit card bill reviews and their opt-in sync flag from file, Drive and Blob backups by default.
+  // File, Drive and managed backups all leave bill reviews and these preferences on the phone.
   const { cardBillReviews: _omittedReviews, ...sanitizedDb } = db;
-  const { cardBillSyncEnabled: _omittedSyncFlag, ...sanitizedSettings } = sanitizedDb.settings;
+  const { cardBillSyncEnabled: _omittedSyncFlag, monthStartDay: _localDay, ...sanitizedSettings } = sanitizedDb.settings;
   const plain: PlainBackup = {
     app: 'paisa',
     kind: 'backup',
@@ -127,12 +127,13 @@ function checkData(data: unknown): Db {
   }
   if (!(recurring as { groupId: string; payerPersonId: string }[]).every((row) => groups.has(row.groupId) && people.has(row.payerPersonId))) throw new BackupError('damaged');
   const blank = emptyDb();
+  const { monthStartDay: _localDay, ...settings } = db.settings;
   return {
     version: 1,
     people: db.people, accounts: db.accounts, categories: db.categories, groups: db.groups, members: db.members,
     expenses: db.expenses, settlements: db.settlements, budgets: db.budgets,
     recurring: recurring as Db['recurring'], incomes: incomes as Db['incomes'],
-    settings: { ...blank.settings, ...db.settings },
+    settings: { ...blank.settings, ...settings },
   };
 }
 

@@ -16,7 +16,9 @@ import { askToUnlock, lockSupported, phoneHasLock } from "@/lib/device/lock";
 import { askForReminders, remindersSupported } from "@/lib/device/notify";
 import { recurringList } from "@/lib/paisa/extras";
 import { engineAvailable, useModelStatus } from "@/lib/device/model";
+import { useT } from "@/lib/i18n";
 import { readable } from "@/lib/layout";
+import { monthStartDayOf } from "@/lib/paisa/analytics/ranges";
 import { canChangeCurrency } from "@/lib/paisa/books";
 import type { ThemeChoice } from "@/lib/paisa/db";
 import { CURRENCIES } from "@/lib/paisa/domain/money";
@@ -40,7 +42,7 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const clearance = useTabBarClearance();
   const c = useThemeColors();
-  const [sheet, setSheet] = useState<"name" | "upi" | "currency" | "group" | "language" | null>(null);
+  const [sheet, setSheet] = useState<"name" | "upi" | "currency" | "group" | "language" | "monthStart" | null>(null);
   const [remindNote, setRemindNote] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [upi, setUpi] = useState("");
@@ -50,6 +52,8 @@ export default function Settings() {
   const defaultGroup = groups.find((g) => g.id === db.settings.defaultGroupId);
   const defaultAccount = svc.accounts(db).find((a) => a.isDefault);
   const currency = svc.currencyOf(db);
+  const tr = useT();
+  const monthStartDay = monthStartDayOf(db.settings.monthStartDay);
   const model = useModelStatus();
   const [lockNote, setLockNote] = useState<string | null>(null);
   const session = useSession();
@@ -198,6 +202,7 @@ export default function Settings() {
       <SectionTitle>Preferences</SectionTitle>
       <ListRow title="Language" trailing={<Text raw className="text-[17px] text-muted-foreground">{db.settings.language === "hi" ? "हिन्दी" : "English"}</Text>} chevron onPress={() => setSheet("language")} />
       <ListRow title="Currency" trailing={<Text className="text-[17px] text-muted-foreground">{currency.code}</Text>} chevron onPress={() => setSheet("currency")} />
+      <ListRow title="Month starts on" detail="Choose your payday or any other date" trailing={<Text className="text-[17px] text-muted-foreground">{`Day ${monthStartDay}`}</Text>} chevron onPress={() => setSheet("monthStart")} />
       <ListRow title="Default group" detail="Where quick entries go" trailing={<Text className="text-[17px] text-muted-foreground">{defaultGroup?.name ?? "None"}</Text>} chevron onPress={() => setSheet("group")} />
       <ListRow title="Default way to pay" trailing={<Text className="text-[17px] text-muted-foreground">{defaultAccount?.name ?? "None"}</Text>} chevron last onPress={() => router.push("/accounts")} />
       <View className="gap-stack px-margin pt-item">
@@ -234,7 +239,7 @@ export default function Settings() {
         />
         <Toggle
           label="Month summary"
-          detail={remindersSupported ? "What you spent last month, on the 1st at 9 in the morning" : "Available in the installed app"}
+          detail={remindersSupported ? "Last month’s spending at 9 am on the day your month starts" : "Available in the installed app"}
           value={db.settings.monthSummary && remindersSupported}
           onChange={(next) => setReminder("monthSummary", next)}
           disabled={!remindersSupported}
@@ -370,6 +375,32 @@ export default function Settings() {
             Currency cannot be changed after adding expenses, payments, income, or budgets. Existing amounts stay in {currency.code}.
           </Text>
         )}
+      </Sheet>
+
+      <Sheet open={sheet === "monthStart"} onClose={() => setSheet(null)} title="Month starts on">
+        <View className="flex-row flex-wrap gap-stack">
+          {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+            const selected = day === monthStartDay;
+            return (
+              <Pressable
+                key={day}
+                accessibilityRole="button"
+                accessibilityLabel={tr(`Day ${day}`)}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  act((d) => svc.updateSettings(d, { monthStartDay: day }));
+                  setSheet(null);
+                }}
+                className={selected ? "min-h-[44px] min-w-[44px] items-center justify-center rounded-control bg-primary px-stack" : "min-h-[44px] min-w-[44px] items-center justify-center rounded-control border border-border bg-secondary px-stack"}
+              >
+                <Text raw mono className={selected ? "text-[15px] font-semibold text-primary-foreground" : "text-[15px] font-medium text-foreground"}>
+                  {day}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text className="text-[13px] leading-[18px] text-muted-foreground">Budgets, reports and reminders start on this day. Short months use their last day. Choose 1 for calendar months.</Text>
       </Sheet>
 
       <Sheet open={sheet === "group"} onClose={() => setSheet(null)} title="Default group">

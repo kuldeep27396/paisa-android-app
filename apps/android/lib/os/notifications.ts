@@ -193,7 +193,7 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     const hash = JSON.stringify([p.kind, p.title, p.subtitle, p.body, p.data, at instanceof Date ? at.getTime() : at]);
     if (at instanceof Date) {
       // A moment already past is not delivered late.
-      if (at.getTime() <= now.getTime() + 1000) return [];
+      if (at.getTime() <= now.getTime()) return [];
       return [{ identifier: base, hash, next: at.getTime(), trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId } }];
     }
     const { hour, minute } = at.daily;
@@ -230,7 +230,7 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
       else await Notifications.cancelScheduledNotificationAsync(id);
     }
     for (const [id, { p, r }] of wanted) {
-      if (kept.has(id)) continue;
+      if (kept.has(id) || (typeof r.next === "number" && r.next <= Date.now())) continue;
       await Notifications.scheduleNotificationAsync({ identifier: id, content: contentFor(scope, p, r), trigger: r.trigger });
     }
   }

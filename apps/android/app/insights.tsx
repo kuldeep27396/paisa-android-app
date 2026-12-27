@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,15 +8,16 @@ import { CardSavings } from "@/components/paisa/CardSavings";
 import { Icon, ListRow, SectionTitle, useMoney, useTone } from "@/components/paisa/kit";
 import { Text } from "@/components/ui/Text";
 import { modelGenerate, useModelStatus } from "@/lib/device/model";
+import { useT } from "@/lib/i18n";
 import { readable } from "@/lib/layout";
 import { phraseFacts } from "@/lib/paisa/ai/guard";
-import { rangeOfMonth } from "@/lib/paisa/analytics/ranges";
+import { monthLabel, rangeLastMonth, rangeOfMonth, rangeThisMonth } from "@/lib/paisa/analytics/ranges";
 import { spendByCategory, spendByMonth } from "@/lib/paisa/analytics/spend";
 import { monthMoney } from "@/lib/paisa/extras";
-import { insightsForMonth, monthName, monthSummary } from "@/lib/paisa/insights";
+import { insightsDate, insightsForMonth, monthSummary } from "@/lib/paisa/insights";
 import * as svc from "@/lib/paisa/services";
 import { useDb } from "@/lib/paisa/store";
-import { addMonthsIso, todayIso } from "@/lib/paisa/utils/date";
+import { addDaysIso, todayIso } from "@/lib/paisa/utils/date";
 import { chartHues, useThemeColors } from "@/lib/theme";
 
 const DONUT = { size: 132, stroke: 22 };
@@ -35,15 +36,21 @@ export default function Insights() {
   const insets = useSafeAreaInsets();
   const money = useMoney();
   const t = useTone();
+  const tr = useT();
   const c = useThemeColors();
-  const thisMonth = `${todayIso().slice(0, 7)}-01`;
-  const [month, setMonth] = useState(thisMonth);
+  const today = todayIso();
+  const { monthStart } = useLocalSearchParams<{ monthStart?: string }>();
+  const month = insightsDate(monthStart, today);
 
   const meId = db.settings.meId ?? "";
+  const startDay = db.settings.monthStartDay ?? 1;
+  const currentFrom = rangeThisMonth(today, startDay).from;
   const activeIds = new Set(svc.activeGroups(db).map((g) => g.id));
   const expenses = svc.expenses(db).filter((e) => activeIds.has(e.groupId));
   const categories = svc.categories(db);
-  const byCategory = spendByCategory(expenses, meId, rangeOfMonth(month));
+  const shownRange = rangeOfMonth(month, startDay);
+  const title = monthLabel(shownRange, true);
+  const byCategory = spendByCategory(expenses, meId, shownRange);
   const total = byCategory.reduce((sum, entry) => sum + entry.totalPaise, 0);
   const top = byCategory.slice(0, 5);
   const rest = byCategory.slice(5).reduce((sum, entry) => sum + entry.totalPaise, 0);
@@ -54,7 +61,7 @@ export default function Insights() {
     }),
     ...(rest > 0 ? [{ key: "rest", label: "Everything else", paise: rest, color: chartHues[6] }] : []),
   ];
-  const months = spendByMonth(expenses, meId, month, 6);
+  const months = spendByMonth(expenses, meId, month, 6, startDay);
   const tallest = Math.max(1, ...months.map((m) => m.totalPaise));
   const notes = insightsForMonth(db, month).filter((note) => note.kind !== "month_change" && note.kind !== "top_category");
 
@@ -88,20 +95,23 @@ export default function Insights() {
     >
 
       <View className="mt-stack flex-row items-center justify-between px-stack">
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => setMonth(addMonthsIso(month, -1))} className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60">
-          <Icon name="chevron.left" size={22} color={c.primary} />
-        </Pressable>
-        <Text className="text-[17px] font-semibold leading-[22px] text-foreground">
-          {monthName(month)} {month.slice(0, 4)}
-        </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Next month"
-          disabled={month >= thisMonth}
-          onPress={() => setMonth(addMonthsIso(month, 1))}
+          accessibilityLabel={tr("Previous month")}
+          onPress={() => router.setParams({ monthStart: rangeLastMonth(month, startDay).from })}
           className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
         >
-          <Icon name="chevron.right" size={22} color={month >= thisMonth ? c.border : c.primary} />
+          <Icon name="chevron.left" size={22} color={c.primary} />
+        </Pressable>
+        <Text className="flex-1 text-center text-[17px] font-semibold leading-[22px] text-foreground">{title}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr("Next month")}
+          disabled={shownRange.from >= currentFrom}
+          onPress={() => router.setParams({ monthStart: addDaysIso(shownRange.to, 1) })}
+          className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+        >
+          <Icon name="chevron.right" size={22} color={shownRange.from >= currentFrom ? c.border : c.primary} />
         </Pressable>
       </View>
 
@@ -176,11 +186,12 @@ export default function Insights() {
       <CardSavings month={month} manage />
 
       <SectionTitle>Six months</SectionTitle>
-      <View className="h-[168px] flex-row items-end gap-stack px-margin" accessibilityLabel={`Your spending for the six months up to ${monthName(month)}`}>
+      <View className="h-[168px] flex-row items-end gap-stack px-margin" accessibilityLabel={tr(`Your spending for the six months up to ${title}`)}>
         {months.map((bucket) => {
-          const current = bucket.bucketStart === month;
+          const current = bucket.bucketStart === shownRange.from;
+          const period = monthLabel(rangeOfMonth(bucket.bucketStart, startDay), true);
           return (
-            <View key={bucket.bucketStart} className="flex-1 items-center gap-inline" accessibilityLabel={`${bucket.label}, ${money(bucket.totalPaise)}`}>
+            <View key={bucket.bucketStart} className="flex-1 items-center gap-inline" accessible accessibilityState={{ selected: current }} accessibilityLabel={`${tr(period)}, ${money(bucket.totalPaise)}`}>
               <Text className="text-[13px] leading-[18px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                 {bucket.totalPaise > 0 ? compact(bucket.totalPaise) : ""}
               </Text>

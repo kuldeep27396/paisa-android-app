@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { readable } from "@/lib/layout";
 import { budgetProgress, type BudgetStatus } from "@/lib/paisa/analytics/budgets";
+import { monthLabel, rangeOfMonth } from "@/lib/paisa/analytics/ranges";
 import { paiseToInputValue, parseToPaise } from "@/lib/paisa/domain/money";
-import { monthName } from "@/lib/paisa/insights";
 import * as svc from "@/lib/paisa/services";
 import { act, useDb } from "@/lib/paisa/store";
 import { todayIso } from "@/lib/paisa/utils/date";
@@ -28,7 +28,7 @@ export default function Budgets() {
   const [error, setError] = useState<string | null>(null);
   const categories = svc.categories(db);
   const today = todayIso();
-  const statuses = budgetProgress(svc.expenses(db).filter((e) => svc.activeGroups(db).some((g) => g.id === e.groupId)), db.budgets, db.settings.meId ?? "", today)
+  const statuses = budgetProgress(svc.expenses(db).filter((e) => svc.activeGroups(db).some((g) => g.id === e.groupId)), db.budgets, db.settings.meId ?? "", today, db.settings.monthStartDay)
     .filter((s) => categories.some((cat) => cat.id === s.categoryId));
   const existing = db.budgets.find((b) => b.categoryId === categoryId);
 
@@ -87,7 +87,7 @@ export default function Budgets() {
         renderItem={renderBudget}
         ListHeaderComponent={
           <Text className="px-margin pb-stack text-[15px] leading-[20px] text-muted-foreground">
-            Your share of spending in {monthName(today)}, against what you planned.
+            Your share of spending in {monthLabel(rangeOfMonth(today, db.settings.monthStartDay))}, against what you planned.
           </Text>
         }
         ListEmptyComponent={

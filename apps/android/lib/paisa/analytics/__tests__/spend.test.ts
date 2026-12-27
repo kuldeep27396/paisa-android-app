@@ -56,6 +56,14 @@ describe('spend facts', () => {
     ]);
   });
 
+  it('ends on the salary month that contains the reference day', () => {
+    const list = [expense('late', 20000, { date: '2026-12-26' }), expense('early', 20000, { date: '2026-12-10' })];
+    expect(spendByMonth(list, ME_ID, '2026-12-26', 2, 25).map((b) => [b.bucketStart, b.totalPaise])).toEqual([
+      ['2026-11-25', 10000],
+      ['2026-12-25', 10000],
+    ]);
+  });
+
   it('ranks descriptions and skips the generic "Expense"', () => {
     const list = [
       expense('a', 1000, { description: 'Pizza' }),

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { emptyDb } from '../../db';
 import { bookFingerprint, driveBackupDue, markBackedUp } from '../../extras';
-import { completeOnboarding } from '../../services';
+import { completeOnboarding, updateSettings } from '../../services';
 import { DRIVE_FILE_NAME, DRIVE_FOLDER_NAME, latestDriveBackup, readFromDrive, saveToDrive, type DriveApi } from '../drive';
 import { DriveError, type Fetch } from '../errors';
 import { DRIVE_SCOPE, finishSignIn, newSignInAttempt, readSignInReturn, renewAccess, signInUrl } from '../oauth';
@@ -138,6 +138,12 @@ describe('Google sign-in', () => {
 describe('when the daily Drive backup runs', () => {
   const book = completeOnboarding(emptyDb(), 'Kuldeep');
   const mark = bookFingerprint(book);
+
+  test('changing only the reporting day never triggers a Drive backup', () => {
+    const changed = updateSettings(book, { monthStartDay: 25 });
+    expect(bookFingerprint(changed)).toBe(mark);
+    expect(driveBackupDue(changed, { at: '2026-12-21T10:00:00.000Z', fingerprint: mark }, '2026-12-30T10:00:00.000Z')).toBe(false);
+  });
 
   test('right away the first time, then at most once a day', () => {
     expect(driveBackupDue(book, { at: null, fingerprint: null }, '2026-12-21T10:00:00.000Z')).toBe(true);

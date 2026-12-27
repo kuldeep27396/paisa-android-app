@@ -1,8 +1,6 @@
 import type { ExpenseWithShares } from '@/lib/paisa/domain/types';
-import { addMonthsIso, parseIsoDate } from '@/lib/paisa/utils/date';
-import { rangeOfMonth, type DateRange } from './ranges';
-
-const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+import { addDaysIso, parseIsoDate } from '@/lib/paisa/utils/date';
+import { rangeOfMonth, shortMonth, type DateRange } from './ranges';
 
 /** What an expense cost `personId`: their owed share, not what they paid up front. */
 export function myShareOf(expense: ExpenseWithShares, personId: string): number {
@@ -51,18 +49,20 @@ export interface BucketSpend {
   totalPaise: number;
 }
 
-/** One bucket per calendar month, oldest first, ending with the month of `referenceIso`. */
-export function spendByMonth(expenses: ExpenseWithShares[], personId: string, referenceIso: string, months: number): BucketSpend[] {
-  const buckets: BucketSpend[] = [];
-  for (let offset = months - 1; offset >= 0; offset--) {
-    const range = rangeOfMonth(`${addMonthsIso(referenceIso, -offset).slice(0, 7)}-01`);
-    buckets.push({
-      bucketStart: range.from,
-      label: MONTH_SHORT[Number(range.from.slice(5, 7)) - 1] ?? '',
-      totalPaise: totalShare(expenses, personId, range),
-    });
+/** One bucket per month (salary months when `startDay` is set), oldest first, ending with the month of `referenceIso`. */
+export function spendByMonth(expenses: ExpenseWithShares[], personId: string, referenceIso: string, months: number, startDay = 1): BucketSpend[] {
+  const newestFirst: DateRange[] = [];
+  let cursor = referenceIso;
+  for (let i = 0; i < months; i++) {
+    const range = rangeOfMonth(cursor, startDay);
+    newestFirst.push(range);
+    cursor = addDaysIso(range.from, -1);
   }
-  return buckets;
+  return newestFirst.reverse().map((range) => ({
+    bucketStart: range.from,
+    label: shortMonth(range.from),
+    totalPaise: totalShare(expenses, personId, range),
+  }));
 }
 
 export interface DescriptionTotal {

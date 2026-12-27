@@ -13,11 +13,11 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { useCardReport } from "@/lib/cards";
 import { budgetProgress } from "@/lib/paisa/analytics/budgets";
-import { rangeThisMonth } from "@/lib/paisa/analytics/ranges";
+import { monthLabel, rangeThisMonth } from "@/lib/paisa/analytics/ranges";
 import { totalShare } from "@/lib/paisa/analytics/spend";
 import type { ExpenseWithShares, Settlement } from "@/lib/paisa/domain/types";
 import { backupReminderDue, snoozeBackupReminder } from "@/lib/paisa/extras";
-import { insightsForMonth, monthName } from "@/lib/paisa/insights";
+import { insightsForMonth } from "@/lib/paisa/insights";
 import * as svc from "@/lib/paisa/services";
 import { act, useDb } from "@/lib/paisa/store";
 import { isSoloGroup } from "@/lib/paisa/sync/sync";
@@ -51,13 +51,14 @@ export default function Home() {
   const expenses = svc.expenses(db).filter((e) => activeIds.has(e.groupId));
   const settlements = svc.settlements(db).filter((s) => activeIds.has(s.groupId));
   const totals = svc.totalsForMe(db);
-  const spent = totalShare(expenses, meId, rangeThisMonth(today));
-  const alerts = budgetProgress(expenses, db.budgets, meId, today).filter((b) => b.status !== "ok");
-  const notes = insightsForMonth(db, `${today.slice(0, 7)}-01`).filter((i) => i.kind === "month_change" || i.kind === "top_category").slice(0, 2);
+  const period = rangeThisMonth(today, db.settings.monthStartDay);
+  const spent = totalShare(expenses, meId, period);
+  const alerts = budgetProgress(expenses, db.budgets, meId, today, db.settings.monthStartDay).filter((b) => b.status !== "ok");
+  const notes = insightsForMonth(db, today).filter((i) => i.kind === "month_change" || i.kind === "top_category").slice(0, 2);
 
   const friends = totals.friends.filter((f) => f.netPaise !== 0).sort((a, b) => Math.abs(b.netPaise) - Math.abs(a.netPaise)).slice(0, 5);
   const backupDue = backupReminderDue(db, today);
-  const cards = useCardReport(`${today.slice(0, 7)}-01`);
+  const cards = useCardReport(today);
 
   // "Just me" is what I spent on myself; "Shared" is everything in a group with someone else in it.
   const soloIds = new Set(svc.activeGroups(db).filter((g) => isSoloGroup(db, g.id)).map((g) => g.id));
@@ -121,7 +122,7 @@ export default function Home() {
           </View>
         </View>
         <View className="mt-item flex-row items-center justify-between rounded-card border border-border bg-card px-inset py-item">
-          <Kicker className="flex-1">{`Spent in ${monthName(today)}`}</Kicker>
+          <Kicker className="flex-1">{`Spent in ${monthLabel(period)}`}</Kicker>
           <Text mono className="text-[17px] font-semibold leading-[22px] text-foreground">
             {money(spent)}
           </Text>

@@ -46,6 +46,16 @@ describe('what is sent to the server', () => {
 });
 
 describe('pulling from the server', () => {
+  test('the reporting day stays local across a push and a pull', () => {
+    const b = book();
+    const changed = svc.updateSettings(b.db, { monthStartDay: 25 });
+    expect(pendingEntities(changed)).toEqual([]);
+    expect(syncEntities(changed)).toEqual(syncEntities(b.db));
+    const result = mergePulled(changed, page({ expenses: [lunch(b)] }));
+    expect(result.applied).toBe(1);
+    expect(result.db.settings.monthStartDay).toBe(25);
+  });
+
   test('a new expense from a friend lands in the book and changes the balance', () => {
     const b = book();
     const result = mergePulled(b.db, page({ expenses: [lunch(b)] }));

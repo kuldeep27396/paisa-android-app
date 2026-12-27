@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
 import { utf8Encode } from './backup/bytes';
-import { rangeOfMonth, type DateRange } from './analytics/ranges';
+import { monthLabel, rangeOfMonth } from './analytics/ranges';
 import { inRange, myShareOf, spendByCategory, totalShare } from './analytics/spend';
 import type { Db } from './db';
 import { formatPaise } from './domain/money';
@@ -229,8 +229,8 @@ export const restoreIncome = (db: Db, id: string): Db => ({ ...db, incomes: db.i
 export interface MonthMoney { incomePaise: number; spentPaise: number; leftPaise: number }
 
 /** Income, my spending and what is left for one month. */
-export function monthMoney(db: Db, monthStartIso: string): MonthMoney {
-  const range: DateRange = rangeOfMonth(monthStartIso);
+export function monthMoney(db: Db, referenceIso: string): MonthMoney {
+  const range = rangeOfMonth(referenceIso, db.settings.monthStartDay);
   const active = new Set(svc.activeGroups(db).map((g) => g.id));
   const spentPaise = totalShare(svc.expenses(db).filter((e) => active.has(e.groupId)), db.settings.meId ?? '', range);
   const incomePaise = incomes(db).filter((i) => inRange(i.date, range)).reduce((sum, i) => sum + i.amountPaise, 0);
@@ -280,11 +280,11 @@ export interface PlannedNote {
   at: Date;
   /** Where a tap on it goes. */
   route: string;
+  monthStart?: string;
 }
 
 export const REMIND_AFTER_DAYS = 14;
 export const REMIND_EVERY_DAYS = 7;
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /**
  * What the phone should remind me about, worked out from the book as it stands. The book only changes while the app
@@ -321,19 +321,24 @@ export function planReminders(db: Db, now: Date): PlannedNote[] {
   }
 
   if (db.settings.monthSummary) {
-    const monthStart = `${today.slice(0, 7)}-01`;
-    const range = rangeOfMonth(monthStart);
+    const current = rangeOfMonth(today, db.settings.monthStartDay);
+    const periods = [current];
+    // Reopening before delivery must keep the previous summary alongside any new spending.
+    if (today === current.from && now.getHours() < 9) {
+      periods.unshift(rangeOfMonth(addDaysIso(today, -1), db.settings.monthStartDay));
+    }
     const active = new Set(svc.activeGroups(db).map((g) => g.id));
     const mine = svc.expenses(db).filter((e) => active.has(e.groupId));
-    const spent = totalShare(mine, meId, range);
-    if (spent > 0) {
+    for (const range of periods) {
+      const spent = totalShare(mine, meId, range);
+      if (spent === 0) continue;
       const top = spendByCategory(mine, meId, range)[0];
       const topName = svc.categories(db).find((c) => c.id === top?.categoryId)?.name;
-      const at = parseIsoDate(addMonthsIso(monthStart, 1));
+      const at = parseIsoDate(addDaysIso(range.to, 1));
       at.setHours(9, 0, 0, 0);
       out.push({
-        id: `month-${monthStart.slice(0, 7)}`, kind: 'month', at, route: '/insights',
-        title: `${MONTHS[Number(monthStart.slice(5, 7)) - 1]}: you spent ${money(spent)}`,
+        id: `month-${range.from}`, kind: 'month', at, route: '/insights', monthStart: range.from,
+        title: `${monthLabel(range)}: you spent ${money(spent)}`,
         body: top && topName ? `${topName} was the biggest part at ${money(top.totalPaise)}.` : 'Tap to see where it went.',
       });
     }
@@ -350,7 +355,7 @@ export const DRIVE_BACKUP_EVERY_HOURS = 24;
  * bookkeeping is left out, so noting a backup does not make the book look changed.
  */
 export function bookFingerprint(db: Db): string {
-  const book: Db = { ...db, sync: undefined, settings: { ...db.settings, lastBackupAt: null, backupSnoozedUntil: null } };
+  const book: Db = { ...db, sync: undefined, settings: { ...db.settings, monthStartDay: undefined, lastBackupAt: null, backupSnoozedUntil: null } };
   return bytesToHex(sha256(utf8Encode(JSON.stringify(book))));
 }
 

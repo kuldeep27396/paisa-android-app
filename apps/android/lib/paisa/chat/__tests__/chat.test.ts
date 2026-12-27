@@ -38,9 +38,20 @@ describe('time ranges', () => {
     expect(range('december')).toEqual(['2026-12-01', '2026-12-31']);
     expect(range('in jan')).toEqual(['2026-01-01', '2026-01-31']);
   });
+  test('a named salary month starts in that month, even before payday', () => {
+    expect(resolveRange('december', TODAY, 25)).toEqual({ from: '2026-12-25', to: '2027-01-24', label: '25 Dec 2026 – 24 Jan 2027' });
+    expect(resolveRange('february', TODAY, 31)).toEqual({ from: '2026-02-28', to: '2026-03-30', label: '28 Feb – 30 Mar 2026' });
+  });
 });
 
 describe('ask your money', () => {
+  test('monthly questions use the selected day and daily questions keep their dates', () => {
+    const db = book();
+    db.settings.monthStartDay = 20;
+    expect(answerQuestion(db, 'how much did I spend', '2026-12-19').text).toBe('You spent ₹0.00 this month.');
+    expect(answerQuestion(db, 'how much did I spend today', TODAY).text).toBe('You spent ₹200.00 today.');
+    expect(answerQuestion(db, 'how much did I spend in december', TODAY).text).toContain('₹700.00 20 Dec 2026 – 19 Jan 2027');
+  });
   test('spending counts my share, not what I paid', () => {
     const reply = ask('How much did I spend this month?');
     expect(reply.intent).toBe('spend_total');
