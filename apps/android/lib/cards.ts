@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { rangeOfMonth } from "@/lib/paisa/analytics/ranges";
+import { monthLabel, rangeOfMonth } from "@/lib/paisa/analytics/ranges";
 import { CARD_CATALOG, type CardOffer } from "@/lib/paisa/cards/catalog";
 import { mergeCards } from "@/lib/paisa/cards/custom";
 import { cardReport, paidByKind, type CardReport } from "@/lib/paisa/cards/rewards";
@@ -39,12 +39,13 @@ export function useCardOffers(): readonly CardOffer[] {
   return useMemo(() => mergeCards(listed, own ?? []), [listed, own]);
 }
 
-/** What my cards would have given back in a month (`YYYY-MM-01`), from the expenses I paid for. */
-export function useCardReport(monthStart: string): CardReport & { chosen: boolean } {
+/** Estimate rewards on the bills I paid during the reporting month containing this date. */
+export function useCardReport(referenceIso: string): CardReport & { chosen: boolean; period: string } {
   const db = useDb();
   const offers = useCardOffers();
   const ownedIds = db.settings.cardIds ?? [];
   const active = new Set(svc.activeGroups(db).map((group) => group.id));
-  const spend = paidByKind(svc.expenses(db).filter((expense) => active.has(expense.groupId)), svc.categories(db), db.settings.meId ?? "", rangeOfMonth(monthStart));
-  return { ...cardReport(spend, offers, ownedIds), chosen: ownedIds.length > 0 };
+  const range = rangeOfMonth(referenceIso, db.settings.monthStartDay);
+  const spend = paidByKind(svc.expenses(db).filter((expense) => active.has(expense.groupId)), svc.categories(db), db.settings.meId ?? "", range);
+  return { ...cardReport(spend, offers, ownedIds), chosen: ownedIds.length > 0, period: monthLabel(range) };
 }

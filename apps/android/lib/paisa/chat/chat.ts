@@ -75,15 +75,15 @@ export function answerQuestion(db: Db, question: string, today: string): ChatRep
   }
 
   if (has('compare') || q.includes(' vs last month ') || q.includes(' than last month ')) {
-    const now = totalShare(expenses, meId, rangeThisMonth(today));
-    const before = totalShare(expenses, meId, rangeLastMonth(today));
+    const now = totalShare(expenses, meId, rangeThisMonth(today, db.settings.monthStartDay));
+    const before = totalShare(expenses, meId, rangeLastMonth(today, db.settings.monthStartDay));
     const change = percentChange(now, before);
     const facts = [`You spent ${money(now)} this month and ${money(before)} last month.`];
     if (change !== null && change !== 0) facts.push(`That is ${Math.abs(change)}% ${change < 0 ? 'less' : 'more'}.`);
     return reply('compare_months', facts);
   }
 
-  const range = resolveRange(question, today);
+  const range = resolveRange(question, today, db.settings.monthStartDay);
 
   if (has('biggest', 'largest', 'highest') || q.includes(' most expensive ')) {
     const biggest = biggestExpense(expenses, meId, range);
@@ -95,7 +95,7 @@ export function answerQuestion(db: Db, question: string, today: string): ChatRep
   }
 
   if (has('budget', 'budgets')) {
-    const progress = budgetProgress(expenses, db.budgets, meId, today);
+    const progress = budgetProgress(expenses, db.budgets, meId, today, db.settings.monthStartDay);
     if (progress.length === 0) return reply('budget_status', ["You haven't set any budgets yet."]);
     return reply('budget_status', progress.map((b) => {
       const used = `${categoryName(b.categoryId)}: ${money(b.spentPaise)} of ${money(b.budgetPaise)} used (${Math.round(b.usedRatio * 100)}%)`;
@@ -138,5 +138,5 @@ export function answerQuestion(db: Db, question: string, today: string): ChatRep
     ]);
   }
 
-  return { intent: 'unknown', facts: [], text: `${HELP}\n\n${monthSummary(db, `${today.slice(0, 7)}-01`)}` };
+  return { intent: 'unknown', facts: [], text: `${HELP}\n\n${monthSummary(db, today)}` };
 }

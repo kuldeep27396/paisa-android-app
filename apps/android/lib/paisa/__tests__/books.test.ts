@@ -47,12 +47,13 @@ describe('book ownership', () => {
   });
 
   test('a fresh book carries phone preferences but no records', () => {
-    const from = { ...guestBook(), settings: { ...guestBook().settings, theme: 'dark' as const, language: 'hi' as const } };
+    const from = svc.updateSettings(guestBook(), { theme: 'dark', language: 'hi', monthStartDay: 25 });
     const fresh = freshBook('user-b', from);
     expect(fresh.expenses).toHaveLength(0);
     expect(fresh.people).toHaveLength(0);
     expect(fresh.settings.theme).toBe('dark');
     expect(fresh.settings.language).toBe('hi');
+    expect(fresh.settings.monthStartDay).toBe(25);
     expect(fresh.settings.meId).toBeNull();
     expect(ownerOf(fresh)).toBe('user-b');
   });
@@ -82,13 +83,16 @@ describe('book ownership', () => {
   });
 
   test('a restored backup takes the current owner, drops sync marks and keeps this phone lock choice', () => {
-    const current = { ...guestBook(), settings: { ...guestBook().settings, appLock: true, aiModelDisabled: true, wifiOnly: false } };
-    const restored = adoptRestoredBook(withSync(guestBook()), current, 'user-a');
+    const current = svc.updateSettings(guestBook(), { appLock: true, aiModelDisabled: true, wifiOnly: false, monthStartDay: 25 });
+    const incoming = svc.updateSettings(withSync(guestBook()), { monthStartDay: 31 });
+    const restored = adoptRestoredBook(incoming, current, 'user-a');
     expect(ownerOf(restored)).toBe('user-a');
     expect(restored.sync).toBeUndefined();
     expect(restored.settings.appLock).toBe(true);
     expect(restored.settings.aiModelDisabled).toBe(true);
     expect(restored.settings.wifiOnly).toBe(false);
+    expect(restored.settings.monthStartDay).toBe(25);
+    expect(adoptRestoredBook(incoming, emptyDb(), 'user-a').settings.monthStartDay).toBeUndefined();
     expect(restored.expenses).toHaveLength(1);
   });
 });

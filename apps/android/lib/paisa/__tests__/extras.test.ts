@@ -5,6 +5,7 @@ import { emptyDb, type Db } from "../db";
 import { splitByItems, ItemsError } from "../domain/items";
 import * as x from "../extras";
 import { ImportError, parseCsv, readDate, readImport } from "../import/csvImport";
+import * as insights from "../insights";
 import * as svc from "../services";
 
 const equal = (ids: string[]) => ({ type: "equal" as const, values: Object.fromEntries(ids.map((id) => [id, 1])) });
@@ -159,6 +160,21 @@ describe("split by items", () => {
 });
 
 describe("income", () => {
+  it("reports income, my share and the same dates in Insights across payday", () => {
+    const s = setup();
+    let db = svc.updateSettings(s.db, { monthStartDay: 25 });
+    db = x.addIncome(db, { source: "Salary", amountPaise: 100000, date: "2026-11-25", note: null }).db;
+    db = spend(db, s.personalId, s.meId, 10000, [s.meId], "2026-11-24").db;
+    db = spend(db, s.personalId, s.meId, 20000, [s.meId], "2026-11-25").db;
+    db = spend(db, s.flatId, s.meId, 60000, [s.meId, s.rohanId], "2026-12-24").db;
+    db = spend(db, s.personalId, s.meId, 40000, [s.meId], "2026-12-25").db;
+    expect(x.monthMoney(db, "2026-12-10")).toEqual({ incomePaise: 100000, spentPaise: 50000, leftPaise: 50000 });
+    expect(x.monthMoney(db, "2026-12-25")).toEqual({ incomePaise: 0, spentPaise: 40000, leftPaise: -40000 });
+    expect(insights.monthSummary(db, "2026-12-25")).toContain("20% less than 25 Nov – 24 Dec");
+    expect(insights.monthSummary(db, "2027-02-10")).toContain("25 Jan – 24 Feb");
+    expect(x.monthMoney(svc.updateSettings(db, { monthStartDay: 1 }), "2026-12-10").spentPaise).toBe(70000);
+  });
+
   it("shows what is left after my spending in the month", () => {
     const s = setup();
     let db = x.addIncome(s.db, { source: "Salary", amountPaise: 8500000, date: "2026-12-01", note: null }).db;
@@ -228,7 +244,43 @@ describe("phone reminders", () => {
     expect(note?.title).toBe("December: you spent ₹1,000.00");
     expect(note?.body).toContain("₹1,000.00");
     expect(note?.at).toEqual(new Date(2027, 0, 1, 9));
+    expect(note?.monthStart).toBe("2026-12-01");
+    expect(x.planReminders(db, new Date(2027, 0, 1, 8, 59))).toEqual([note!]);
     expect(x.planReminders(db, new Date(2027, 0, 5, 8))).toEqual([]);
+  });
+  it("keeps the just-ended month until 9 am, even after recording spending on payday", () => {
+    const s = setup();
+    let db = svc.updateSettings(s.db, { monthSummary: true, monthStartDay: 25 });
+    db = spend(db, s.flatId, s.meId, 60000, [s.meId, s.rohanId], "2026-12-24").db;
+    const [previous] = x.planReminders(db, new Date(2026, 11, 24, 20));
+    expect(previous).toMatchObject({
+      title: "25 Nov – 24 Dec: you spent ₹300.00", at: new Date(2026, 11, 25, 9),
+      route: "/insights", monthStart: "2026-11-25",
+    });
+    db = spend(db, s.personalId, s.meId, 10000, [s.meId], "2026-12-25").db;
+    const before = x.planReminders(db, new Date(2026, 11, 25, 8, 59, 59));
+    expect(before).toHaveLength(2);
+    expect(before[0]).toEqual(previous);
+    expect(before[1]).toMatchObject({ monthStart: "2026-12-25", at: new Date(2027, 0, 25, 9), title: "25 Dec 2026 – 24 Jan 2027: you spent ₹100.00" });
+    expect(x.planReminders(db, new Date(2026, 11, 25, 9))).toEqual(before.slice(1));
+    expect(x.planReminders(svc.updateSettings(db, { monthSummary: false }), new Date(2026, 11, 25, 8))).toEqual([]);
+  });
+  it("reschedules on a changed payday and uses the last day of short months", () => {
+    const s = setup();
+    const db = spend(s.db, s.personalId, s.meId, 10000, [s.meId], "2026-02-10").db;
+    const now = new Date(2026, 1, 15, 10);
+    const enabled = svc.updateSettings(db, { monthSummary: true, monthStartDay: 25 });
+    expect(x.planReminders(enabled, now)[0]?.at).toEqual(new Date(2026, 1, 25, 9));
+    expect(x.planReminders(svc.updateSettings(enabled, { monthStartDay: 31 }), now)[0]).toMatchObject({
+      monthStart: "2026-01-31", at: new Date(2026, 1, 28, 9),
+    });
+  });
+  it("opens the summary date and ignores invalid, repeated or future route dates", () => {
+    const today = "2026-12-25";
+    expect(insights.insightsDate("2026-11-25", today)).toBe("2026-11-25");
+    for (const invalid of [undefined, ["2026-11-25"], "2026-02-29", "2027-01-25", "no date"]) {
+      expect(insights.insightsDate(invalid, today)).toBe(today);
+    }
   });
 });
 

@@ -4,7 +4,6 @@ import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/Text";
 import { useCardReport } from "@/lib/cards";
 import { SPEND_KIND_LABEL } from "@/lib/paisa/cards/catalog";
-import { monthName } from "@/lib/paisa/insights";
 
 import { Icon, Kicker, SectionTitle, useMoney, useTone } from "./kit";
 
@@ -21,7 +20,7 @@ export function CardSavings({ month, manage }: { month: string; manage?: boolean
   const report = useCardReport(month);
   const money = useMoney();
   const t = useTone();
-  const title = `Credit cards in ${monthName(month)}`;
+  const title = `Credit cards in ${report.period}`;
 
   if (!report.chosen) {
     if (!manage) return null;

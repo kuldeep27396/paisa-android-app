@@ -147,11 +147,14 @@ Nothing an AI or the microphone drafts is saved until you confirm it.
 Rules: the whole bill you paid counts (not just your share); rent is left out; the starter list's rates are **my estimates and have not been checked against the banks**.
 
 ### 4.5 Money view
-- **Insights**: spending by category and by month ("my spending" means your share, not what you paid up front).
-- **Budgets**: per category per month; fine under 80%, warning from 80%, over from 100%.
-- **Income**: what came in, what you spent, what is left this month.
+- **Settings → Month starts on** (upcoming after beta.2): choose a day from 1 to 31. The default is 1. Day 25 groups 25 November through 24 December. Day 31 starts on February’s last day, then on 31 March. Switching days regroups past reports without moving transactions, changing balances or rescheduling recurring expenses.
+- **Home and Insights**: spending by category and reporting month counts your share. The previous/next controls, six-month chart, comparisons and card estimates use the same dates. Card estimates still count eligible bills you paid in full.
+- **Budgets**: per category per reporting month; fine under 80%, warning from 80%, over from 100%.
+- **Income**: income received in the same period minus your share of spending.
 - **Search** across expenses.
-- **Ask your money**: questions about your own spending. The AI never works out numbers itself; the app computes them and any AI text with a figure the app did not compute is replaced.
+- **Ask your money**: “this month” and “last month” follow the chosen day. A named month means the period starting in that calendar month, even when payday is still ahead. Day, week and rolling-day questions keep their usual dates. The app computes all figures and rejects unsupported numbers in AI text.
+
+The start day belongs to the local book. A new book can inherit it on the same phone. Account sync and backup files omit it, and restoring keeps the receiving phone’s choice. Changing only the day does not trigger a Drive upload. No salary amount, bank connection or server change is needed.
 
 ### 4.6 AI on the phone
 - Speech is turned into words by the phone itself. No audio leaves the phone.
@@ -166,7 +169,7 @@ Rules: the whole bill you paid counts (not just your share); rent is left out; t
 | Locked backup file | A passphrase-locked file you save yourself; reminder after 30 days. | Works in the preview; saving needs a real phone |
 | Google Drive backup | Daily locked backup to a visible "Paisa Backups" folder in your own Drive, straight from the phone. | Built but **switched off** until you give the Google sign-in ID |
 | Spreadsheet export / import | Export everything; import rows as your own expenses, with undo. | Tested |
-| Reminders | Money owed after 14 days then weekly; month summary on the 1st. Off until turned on. | Needs a real phone |
+| Reminders | Money owed after 14 days then weekly. If you spent money, the summary is scheduled for 9 am local time on the next month start. Tap it to open the period just ended in Insights. Both are off until enabled. | Planning tested; delivery and taps need a real phone |
 | Sign in, profile | Account for friends and sync. | Stand-in data |
 | Delete account and all data | In the app and on the website. | Stand-in data |
 | Offline | Everything is saved on the phone first and sent to the server afterwards; a sync line shows the state. | Stand-in data |

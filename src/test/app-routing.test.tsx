@@ -33,6 +33,10 @@ describe("App routing and homepage", () => {
     const pre = renderToStaticMarkup(<HomePage repoPublic={false} playUrl={null} directApkUrl={null} />);
     expect(pre).toContain("Track expenses your way.");
     expect(pre).toContain('id="voice-ai"');
+    expect(pre).toContain('id="salary-month"');
+    expect(pre).toContain('href="#salary-month"');
+    expect(pre).toContain("Your month can start on payday");
+    expect(pre).toContain("Does Paisa need my salary amount?");
     expect(pre).toContain("Coming to Google Play.");
     expect(pre).not.toContain("Get it on Google Play");
     expect(pre).not.toContain("Download APK");
@@ -55,6 +59,8 @@ describe("App routing and homepage", () => {
     );
     expect(apkReady).toContain("Download APK");
     expect(apkReady).toContain(apkUrl);
+    expect(apkReady).toContain("Salary month · Coming soon");
+    expect(apkReady).toContain("The current Android beta uses calendar months.");
 
     const live = renderToStaticMarkup(
       <HomePage

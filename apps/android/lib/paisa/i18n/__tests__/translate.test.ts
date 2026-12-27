@@ -11,6 +11,17 @@ describe("Hindi", () => {
     expect(hi("Add expense")).toBe("खर्च जोड़ें");
     expect(hi("Goa trip")).toBe("Goa trip");
   });
+  it("translates the selected day, month reminder and report dates", () => {
+    expect(hi("Day 25")).toBe("25 तारीख़");
+    expect(hi("Last month’s spending at 9 am on the day your month starts")).toContain("सुबह 9 बजे");
+    expect(hi("Spent in 25 Nov – 24 Dec")).toBe("25 नवंबर – 24 दिसंबर में खर्च");
+    expect(hi("25 Dec 2026 – 24 Jan 2027")).toBe("25 दिसंबर 2026 – 24 जनवरी 2027");
+    expect(hi("Credit cards in 25 Dec 2026 – 24 Jan 2027")).toBe("25 दिसंबर 2026 – 24 जनवरी 2027 में क्रेडिट कार्ड");
+    expect(hi("December 2026")).toBe("दिसंबर 2026");
+    expect(hi("25 Nov – 24 Dec: you spent ₹500.00")).toBe("25 नवंबर – 24 दिसंबर: आपने ₹500.00 खर्च किए");
+    expect(hi("You spent ₹400.00, 20% less than 25 Nov – 24 Dec. Uncategorised is your biggest category at 100% of spending (₹400.00)."))
+      .toBe("आपने ₹400.00 खर्च किए, 25 नवंबर – 24 दिसंबर से 20% कम। सबसे ज़्यादा खर्च बिना श्रेणी पर हुआ: कुल खर्च का 100% (₹400.00)।");
+  });
   it("keeps names and amounts inside a translated sentence", () => {
     expect(hi("Rohan Mehta owes you")).toBe("Rohan Mehta को आपको देना है");
     expect(hi("You owe Priya")).toBe("आपको Priya को देना है");

@@ -32,4 +32,11 @@ describe('budgetProgress', () => {
   it('returns nothing when there are no budgets', () => {
     expect(budgetProgress([food('a', 100)], [], ME_ID, REFERENCE)).toEqual([]);
   });
+
+  it('follows the salary month when a start day is set', () => {
+    // Reference 2026-12-10 with day 25: month is 25 Nov – 24 Dec, so 30 Nov counts and 20 Nov does not.
+    const list = [food('in', 10000, '2026-11-30'), food('out', 10000, '2026-11-20')];
+    const status = budgetProgress(list, [budget('cat-food', 10000)], ME_ID, '2026-12-10', 25);
+    expect(status[0]?.spentPaise).toBe(5000);
+  });
 });

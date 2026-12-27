@@ -1,5 +1,5 @@
 import type { Budget, ExpenseWithShares } from '@/lib/paisa/domain/types';
-import { monthRangeOf } from '@/lib/paisa/utils/date';
+import { rangeOfMonth } from './ranges';
 import { inRange, myShareOf } from './spend';
 
 export type BudgetStatusKind = 'ok' | 'near' | 'over';
@@ -13,14 +13,15 @@ export interface BudgetStatus {
   status: BudgetStatusKind;
 }
 
-/** Progress of every budget in the calendar month containing `referenceIso`. */
+/** Progress of every budget in the month containing `referenceIso` (salary month when `startDay` is set). */
 export function budgetProgress(
   expenses: ExpenseWithShares[],
   budgets: Budget[],
   personId: string,
   referenceIso: string,
+  startDay = 1,
 ): BudgetStatus[] {
-  const range = { ...monthRangeOf(referenceIso), label: 'month' };
+  const range = rangeOfMonth(referenceIso, startDay);
   return budgets.map((budget) => {
     const spentPaise = expenses.reduce(
       (sum, expense) =>

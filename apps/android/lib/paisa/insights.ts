@@ -1,10 +1,10 @@
 import { budgetProgress } from './analytics/budgets';
-import { rangeOfMonth } from './analytics/ranges';
+import { monthLabel, rangeOfMonth } from './analytics/ranges';
 import { biggestExpense, myShareOf, paidByAccount, percentChange, spendByCategory, totalShare, weekdayWeekendSplit } from './analytics/spend';
 import type { Db } from './db';
 import { formatPaise } from './domain/money';
 import * as svc from './services';
-import { addMonthsIso, todayIso } from './utils/date';
+import { addDaysIso, isValidIsoDate, todayIso } from './utils/date';
 
 export type InsightKind =
   | 'month_change' | 'top_category' | 'biggest_expense' | 'budget_near' | 'over_budget'
@@ -16,21 +16,21 @@ export interface Insight {
   text: string;
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const;
-export const monthName = (iso: string): string => MONTHS[Number(iso.slice(5, 7)) - 1] ?? '';
+/** Open the period a reminder summarized. An ordinary visit or a bad link opens today. */
+export function insightsDate(monthStart: unknown, today: string): string {
+  return typeof monthStart === 'string' && isValidIsoDate(monthStart) && monthStart <= today ? monthStart : today;
+}
 
-/**
- * Every figure here is worked out by the app from the saved expenses; the sentences are fixed templates.
- * `monthStartIso` is the first day of the month being looked at.
- */
-export function insightsForMonth(db: Db, monthStartIso: string): Insight[] {
+/** Figures for the reporting month containing the given date, computed from saved expenses. */
+export function insightsForMonth(db: Db, referenceIso: string): Insight[] {
   const meId = db.settings.meId ?? '';
   const currency = svc.currencyOf(db);
   const money = (paise: number) => formatPaise(paise, currency);
   const all = svc.expenses(db).filter((e) => svc.activeGroups(db).some((g) => g.id === e.groupId));
-  const range = rangeOfMonth(monthStartIso);
-  const previous = rangeOfMonth(addMonthsIso(monthStartIso, -1));
-  const isCurrentMonth = todayIso().slice(0, 7) === monthStartIso.slice(0, 7);
+  const startDay = db.settings.monthStartDay;
+  const range = rangeOfMonth(referenceIso, startDay);
+  const previous = rangeOfMonth(addDaysIso(range.from, -1), startDay);
+  const isCurrentMonth = rangeOfMonth(todayIso(), startDay).from === range.from;
   const out: Insight[] = [];
 
   const spend = totalShare(all, meId, range);
@@ -41,11 +41,11 @@ export function insightsForMonth(db: Db, monthStartIso: string): Insight[] {
       kind: 'month_change',
       severity: change <= 0 ? 'good' : 'info',
       text: change === 0
-        ? `You spent ${money(spend)}, the same as ${monthName(previous.from)}.`
-        : `You spent ${money(spend)}, ${Math.abs(change)}% ${change < 0 ? 'less' : 'more'} than ${monthName(previous.from)}.`,
+        ? `You spent ${money(spend)}, the same as ${monthLabel(previous)}.`
+        : `You spent ${money(spend)}, ${Math.abs(change)}% ${change < 0 ? 'less' : 'more'} than ${monthLabel(previous)}.`,
     });
   } else if (spend > 0) {
-    out.push({ kind: 'month_change', severity: 'info', text: `You spent ${money(spend)} in ${monthName(range.from)}.` });
+    out.push({ kind: 'month_change', severity: 'info', text: `You spent ${money(spend)} in ${monthLabel(range)}.` });
   }
 
   const byCategory = spendByCategory(all, meId, range);
@@ -58,7 +58,7 @@ export function insightsForMonth(db: Db, monthStartIso: string): Insight[] {
   const biggest = biggestExpense(all, meId, range);
   if (biggest) out.push({ kind: 'biggest_expense', severity: 'info', text: `Your largest expense was ${money(myShareOf(biggest, meId))} on ${biggest.description}.` });
 
-  for (const status of budgetProgress(all, db.budgets, meId, range.from)) {
+  for (const status of budgetProgress(all, db.budgets, meId, range.from, startDay)) {
     const name = svc.categories(db).find((c) => c.id === status.categoryId)?.name ?? 'This category';
     if (status.status === 'over') out.push({ kind: 'over_budget', severity: 'warn', text: `${name} is ${money(status.spentPaise - status.budgetPaise)} over budget.` });
     else if (status.status === 'near') out.push({ kind: 'budget_near', severity: 'warn', text: `You've used ${Math.round(status.usedRatio * 100)}% of your ${name} budget.` });
@@ -92,10 +92,10 @@ export function insightsForMonth(db: Db, monthStartIso: string): Insight[] {
 }
 
 /** One or two sentences for the month, built from the same facts. */
-export function monthSummary(db: Db, monthStartIso: string): string {
-  const cards = insightsForMonth(db, monthStartIso);
+export function monthSummary(db: Db, referenceIso: string): string {
+  const cards = insightsForMonth(db, referenceIso);
   const first = cards.find((c) => c.kind === 'month_change');
   const second = cards.find((c) => c.kind === 'top_category');
-  if (!first) return `Nothing logged for ${monthName(monthStartIso)} yet.`;
+  if (!first) return `Nothing logged for ${monthLabel(rangeOfMonth(referenceIso, db.settings.monthStartDay))} yet.`;
   return second ? `${first.text} ${second.text}` : first.text;
 }

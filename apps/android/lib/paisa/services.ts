@@ -111,9 +111,10 @@ export function updateSettings(db: Db, patch: Partial<AppSettings>): Db {
   return { ...db, settings: { ...db.settings, ...patch } };
 }
 
-/** Replaces everything with a backup that has already been read and checked. The lock choice belongs to this phone and stays. */
+/** Restore a checked backup while keeping this phone's preferences. */
 export function restoreBackup(db: Db, incoming: Db): Db {
-  return { ...incoming, settings: { ...incoming.settings, appLock: db.settings.appLock, language: db.settings.language } };
+  const { appLock, language, monthStartDay } = db.settings;
+  return { ...incoming, settings: { ...incoming.settings, appLock, language, monthStartDay } };
 }
 
 // ───────── people ─────────

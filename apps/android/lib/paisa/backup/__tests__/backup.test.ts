@@ -43,6 +43,22 @@ describe('backup', () => {
     expect(await readBackup(text, 'खाता-2026')).toEqual(book());
   });
 
+  test('plain and locked backups leave the reporting day on the phone', async () => {
+    const db = svc.updateSettings(book(), { monthStartDay: 25 });
+    const plain = await writeBackup(db, fast);
+    expect(plain).not.toContain('monthStartDay');
+    expect(await readBackup(plain)).toEqual(book());
+    const locked = await writeBackup(db, { ...fast, passphrase: 'local' });
+    expect(await readBackup(locked, 'local')).toEqual(book());
+    expect(db.settings.monthStartDay).toBe(25);
+  });
+
+  test('a backup supplied with a reporting day cannot set it on this phone', async () => {
+    const file = JSON.parse(await writeBackup(book(), fast));
+    file.data.settings.monthStartDay = 31;
+    expect((await readBackup(JSON.stringify(file))).settings.monthStartDay).toBeUndefined();
+  });
+
   test('a wrong or missing passphrase is refused', async () => {
     const text = await writeBackup(book(), { ...fast, passphrase: 'right' });
     expect(await problem(readBackup(text, 'wrong'))).toBe('wrong-passphrase');
@@ -59,11 +75,12 @@ describe('backup', () => {
     expect(await problem(readBackup(await writeBackup(orphan, fast)))).toBe('damaged');
   });
 
-  test('restoring replaces everything but keeps this phone\'s lock choice', () => {
-    const current = { ...emptyDb(), settings: { ...emptyDb().settings, appLock: true } };
+  test('restoring an older book keeps this phone’s lock and reporting day', () => {
+    const current = svc.updateSettings(emptyDb(), { appLock: true, monthStartDay: 25 });
     const restored = svc.restoreBackup(current, book());
     expect(restored.expenses).toHaveLength(1);
     expect(restored.settings.appLock).toBe(true);
+    expect(restored.settings.monthStartDay).toBe(25);
     expect(restored.settings.meId).toBe(ME_ID);
   });
 

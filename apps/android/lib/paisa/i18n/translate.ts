@@ -18,6 +18,10 @@ export function makeTranslator(dictionary: Dictionary): (text: string) => string
   const one = (text: string): string => {
     const exact = dictionary.exact[text];
     if (exact !== undefined) return exact;
+    // A report date can be a placeholder inside a longer translated line.
+    if (/^\d{1,2} [A-Z][a-z]{2}( \d{4})?$|^[A-Z][a-z]+ \d{4}$/.test(text)) {
+      return text.replace(/[A-Za-z]+/, (month) => dictionary.exact[month] ?? month);
+    }
     for (const { regex, to } of compiled) {
       const match = regex.exec(text);
       // A changing part may itself be a phrase the dictionary knows ("this month", a category).

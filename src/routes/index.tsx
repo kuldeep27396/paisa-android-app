@@ -177,6 +177,7 @@ export function HomePage({
 
           <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium text-white/90 md:flex">
             <a href="#how-it-works" className="flex min-h-[44px] items-center hover:text-white">How it works</a>
+            <a href="#salary-month" className="flex min-h-[44px] items-center hover:text-white">Salary month</a>
             <a href="#screens" className="flex min-h-[44px] items-center hover:text-white">Screens</a>
             <a href="#your-data" className="flex min-h-[44px] items-center hover:text-white">Privacy</a>
             <a href="#builder" className="flex min-h-[44px] items-center hover:text-white">Builder</a>
@@ -390,6 +391,34 @@ export function HomePage({
                 </p>
               </li>
             </ol>
+          </div>
+        </section>
+
+        <section id="salary-month" className="py-16 sm:py-24">
+          <div className="mx-auto grid max-w-[1160px] gap-8 px-5 sm:px-8 lg:grid-cols-2 lg:gap-16">
+            <div>
+              <p className="ph-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--ph-cobalt)]">Salary month · Coming soon</p>
+              <h2 className="mt-2 text-[28px] font-bold tracking-[-0.02em] sm:text-[36px]">Your month can start on payday</h2>
+              <p className="mt-3 text-[17px] leading-[1.6] text-[var(--ph-muted)]">
+                Paid on the 25th? You’ll be able to choose 25 under <strong>Settings → Month starts on</strong>.
+                Your spending, income, budgets and card estimates will cover 25 November through 24 December together.
+              </p>
+              <p className="mt-3 text-[15px] font-medium">The current Android beta uses calendar months.</p>
+            </div>
+            <dl className="divide-y divide-[var(--ph-line)] border-y border-[var(--ph-line)]">
+              <div className="py-5">
+                <dt className="text-[16px] font-bold">Does Paisa need my salary amount?</dt>
+                <dd className="mt-1 text-[15px] leading-[1.6] text-[var(--ph-muted)]">
+                  No. You only choose a day. It stays on your phone, out of sync and backups. Paisa doesn’t read SMS or connect to your bank.
+                </dd>
+              </div>
+              <div className="py-5">
+                <dt className="text-[16px] font-bold">What about the 31st in February?</dt>
+                <dd className="mt-1 text-[15px] leading-[1.6] text-[var(--ph-muted)]">
+                  The month starts on 28 February, or 29 in a leap year, then on 31 March. Choose day 1 to return to calendar months.
+                </dd>
+              </div>
+            </dl>
           </div>
         </section>
 

@@ -10,9 +10,9 @@ import { Text } from "@/components/ui/Text";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { success } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
+import { monthLabel, rangeOfMonth } from "@/lib/paisa/analytics/ranges";
 import { parseToPaise } from "@/lib/paisa/domain/money";
 import { addIncome, deleteIncome, incomes, monthMoney, restoreIncome } from "@/lib/paisa/extras";
-import { monthName } from "@/lib/paisa/insights";
 import { act, useDb } from "@/lib/paisa/store";
 import { parseIsoDate, todayIso, toIsoDate } from "@/lib/paisa/utils/date";
 import { useThemeColors } from "@/lib/theme";
@@ -32,7 +32,7 @@ export default function IncomeScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const today = todayIso();
-  const flow = monthMoney(db, `${today.slice(0, 7)}-01`);
+  const flow = monthMoney(db, today);
   const list = [...incomes(db)].sort((a, b) => (b.date === a.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
 
   const save = () => {
@@ -53,7 +53,7 @@ export default function IncomeScreen() {
 
   const header = (
     <View className="gap-inline px-margin pb-inset pt-stack">
-      <Text className="text-[13px] leading-[18px] text-muted-foreground">{`Left in ${monthName(today)}`}</Text>
+      <Text className="text-[13px] leading-[18px] text-muted-foreground">{`Left in ${monthLabel(rangeOfMonth(today, db.settings.monthStartDay))}`}</Text>
       <Text className="text-[34px] font-bold leading-[41px] tracking-tight" style={{ fontVariant: ["tabular-nums"], color: flow.incomePaise === 0 ? c.foreground : flow.leftPaise >= 0 ? t.owed : t.owe }}>
         {money(flow.leftPaise)}
       </Text>

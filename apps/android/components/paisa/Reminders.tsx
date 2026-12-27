@@ -1,6 +1,7 @@
 import { router, type Href } from "expo-router";
 
 import { hasNotifications } from "@/lib/device/modules";
+import { useT } from "@/lib/i18n";
 import { planReminders } from "@/lib/paisa/extras";
 import { useDb, useSampleMode } from "@/lib/paisa/store";
 
@@ -8,12 +9,20 @@ const reminders: typeof import("@/lib/reminders") | null = hasNotifications ? re
 
 function Planner({ notes }: { notes: (typeof import("@/lib/reminders"))["notes"] }) {
   const db = useDb();
+  const tr = useT();
   const planned = planReminders(db, new Date());
-  notes.useSchedule(planned.map((note) => ({ id: note.id, kind: note.kind, title: note.title, body: note.body, at: note.at, data: { route: note.route } })));
+  notes.useSchedule(planned.map(({ route, monthStart, ...note }) => ({
+    ...note,
+    title: note.kind === "month" ? tr(note.title) : note.title,
+    body: note.kind === "month" ? tr(note.body) : note.body,
+    data: { route, ...(monthStart ? { monthStart } : {}) },
+  })));
   const open = (event: { data: Record<string, unknown> }) => {
-    const route = event.data.route;
+    const { route, monthStart } = event.data;
     // Only the two places a reminder is ever planned for.
-    if (typeof route === "string" && (route === "/insights" || route.startsWith("/friend/"))) router.push(route as Href);
+    if (route === "/insights") {
+      router.push(typeof monthStart === "string" ? { pathname: "/insights", params: { monthStart } } : "/insights");
+    } else if (typeof route === "string" && route.startsWith("/friend/")) router.push(route as Href);
   };
   notes.useAction("owed", open);
   notes.useAction("month", open);
